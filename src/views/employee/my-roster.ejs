@@ -26,6 +26,42 @@
     <% }); %>
   </div>
 
+  <!-- Approved temporary shifts at other stores (not part of the home store's roster) -->
+  <% var temps = (typeof temporaryShifts !== 'undefined' && temporaryShifts) ? temporaryShifts : []; %>
+  <% if (temps.length > 0) { %>
+    <div class="temp-shifts">
+      <h2><i data-lucide="repeat" class="ico"></i>Temporary shifts</h2>
+      <% temps.forEach(function(t) { %>
+        <div class="temp-shift">
+          <div class="temp-shift-day">
+            <%= new Date(t.start_time).toLocaleDateString('en-AU', { weekday: 'short' }) %>
+            <span><%= new Date(t.start_time).toLocaleDateString('en-AU', { day: 'numeric', month: 'short' }) %></span>
+          </div>
+          <div class="temp-shift-main">
+            <div class="temp-shift-store">at <strong><%= t.store_name %></strong></div>
+            <div class="temp-shift-time">
+              <%= new Date(t.start_time).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) %> –
+              <%= new Date(t.end_time).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) %>
+            </div>
+            <% if (t.notes) { %><div class="temp-shift-note"><%= t.notes %></div><% } %>
+          </div>
+        </div>
+      <% }); %>
+    </div>
+    <style>
+      .temp-shifts { background: var(--warm-white); border: 1px solid var(--border); border-left: 4px solid #7b1fa2;
+                     border-radius: 14px; padding: 0.9rem 1rem; margin-bottom: 1.25rem; box-shadow: var(--shadow); }
+      .temp-shifts h2 { font-size: 1rem; margin: 0 0 0.6rem; color: #7b1fa2; display: flex; align-items: center; }
+      .temp-shift { display: flex; gap: 0.8rem; align-items: center; padding: 0.55rem 0; }
+      .temp-shift + .temp-shift { border-top: 1px solid #f2ede6; }
+      .temp-shift-day { width: 3.2rem; text-align: center; font-weight: 700; color: var(--bun-dark); line-height: 1.2; }
+      .temp-shift-day span { display: block; font-size: 0.72rem; font-weight: 500; color: var(--muted); }
+      .temp-shift-store { font-size: 0.9rem; }
+      .temp-shift-time { font-size: 0.85rem; color: var(--text-secondary); }
+      .temp-shift-note { font-size: 0.76rem; color: var(--muted); margin-top: 0.2rem; }
+    </style>
+  <% } %>
+
   <% if (error) { %>
     <div style="text-align: center; padding: 3rem 1rem;">
       <div style="font-size: 3rem; margin-bottom: 1rem;">📋</div>
@@ -95,8 +131,12 @@
       </div>
     <% } else { %>
       <div style="background: linear-gradient(135deg, #fff3cd, #ffeaa7); border-radius: 12px; padding: 1.25rem; margin-bottom: 1.5rem; text-align: center;">
-        <p style="margin: 0; color: #856404; font-weight: 600;">No shifts assigned to you <%= selectedWeek === 'next' ? 'next week' : 'this week' %></p>
-        <p style="margin: 0.5rem 0 0; color: #856404; font-size: 0.85rem;">Check with your manager, or update your availability.</p>
+        <% if (temps.length > 0) { %>
+          <p style="margin: 0; color: #856404; font-weight: 600;">No shifts at <%= roster.store_name %> <%= selectedWeek === 'next' ? 'next week' : 'this week' %></p>
+        <% } else { %>
+          <p style="margin: 0; color: #856404; font-weight: 600;">No shifts assigned to you <%= selectedWeek === 'next' ? 'next week' : 'this week' %></p>
+          <p style="margin: 0.5rem 0 0; color: #856404; font-size: 0.85rem;">Check with your manager, or update your availability.</p>
+        <% } %>
       </div>
     <% } %>
 

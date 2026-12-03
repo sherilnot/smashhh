@@ -452,12 +452,23 @@ router.get('/my-roster', async (req, res) => {
     const { getEmployeePublishedRoster } = require('../services/publishedRosterService');
     // Only this week or next week can be viewed (?week=current|next)
     const result = await getEmployeePublishedRoster(req.user.userId, req.query.week || null);
+    const week = result.week || (req.query.week === 'next' ? 'next' : 'current');
+
+    // Approved temporary shifts at other stores for that week
+    const { getEmployeeTemporaryShifts } = require('../services/temporaryAssignmentService');
+    const monday = new Date();
+    monday.setDate(monday.getDate() + (monday.getDay() === 0 ? -6 : 1 - monday.getDay()) + (week === 'next' ? 7 : 0));
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const temporaryShifts = await getEmployeeTemporaryShifts(req.user.userId, ymd(monday), ymd(sunday));
 
     res.render('employee/my-roster', {
       user: req.user,
       roster: result.success ? result.roster : null,
       weeks: result.weeks || { current: false, next: false },
-      week: result.week || null,
+      week,
+      temporaryShifts,
       error: result.success ? null : result.error
     });
   } catch (e) {
@@ -467,6 +478,7 @@ router.get('/my-roster', async (req, res) => {
       roster: null,
       weeks: { current: false, next: false },
       week: null,
+      temporaryShifts: [],
       error: 'Failed to load roster'
     });
   }

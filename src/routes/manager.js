@@ -21,12 +21,15 @@ const {
 } = require('../services/shopExpenseService');
 const { broadcast, notifyOnSuccess } = require('../services/realtimeService');
 const { notifyFromUser, notifyStaff, notifyShiftsApproved } = require('../services/staffNotifyService');
+const { sendPushNotification } = require('../services/webPushService');
 const { 
   createTemporaryAssignment, 
   getIncomingAssignments, 
   getOutgoingAssignments,
   cancelTemporaryAssignment,
-  getAvailableEmployees 
+  approveTemporaryAssignment,
+  declineTemporaryAssignment,
+  getAvailableEmployees
 } = require('../services/temporaryAssignmentService');
 
 /** Resolve the store a manager belongs to (used to scope realtime events). */
@@ -2237,26 +2240,31 @@ router.get('/api/temporary-assignments/shifts/:storeId', async (req, res) => {
  */
 async function temporaryAssignmentInfo({ assignmentId, employeeId, shiftId }) {
   const res = await pool.query(
-    `SELECT t.from_store_id, fs.name AS from_store, ts.name AS to_store,
-            u.first_name, u.last_name, s.start_time
+    `SELECT t.from_store_id, t.to_store_id, t.employee_id, t.status,
+            fs.name AS from_store, ts.name AS to_store,
+            u.first_name, u.last_name, s.start_time, s.end_time
      FROM temporary_store_assignments t
      JOIN users u ON u.id = t.employee_id
      JOIN stores fs ON fs.id = t.from_store_id
      JOIN stores ts ON ts.id = t.to_store_id
-     JOIN shift_bookings sb ON sb.id = t.shift_booking_id
-     JOIN shifts s ON s.id = sb.shift_id
-     WHERE ${assignmentId ? 't.id = $1' : 't.employee_id = $1 AND sb.shift_id = $2'}
+     JOIN shifts s ON s.id = t.shift_id
+     WHERE ${assignmentId ? 't.id = $1' : 't.employee_id = $1 AND t.shift_id = $2'}
      ORDER BY t.assigned_at DESC LIMIT 1`,
     assignmentId ? [assignmentId] : [employeeId, shiftId]
   );
   const r = res.rows[0];
   if (!r) return null;
+  const time = d => new Date(d).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
   return {
     fromStoreId: r.from_store_id,
+    toStoreId: r.to_store_id,
+    employeeId: r.employee_id,
+    status: r.status,
     fromStore: r.from_store,
     toStore: r.to_store,
     name: r.last_name ? `${r.first_name} ${r.last_name}` : r.first_name,
-    day: new Date(r.start_time).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' })
+    day: new Date(r.start_time).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }),
+    hours: `${time(r.start_time)}–${time(r.end_time)}`
   };
 }
 
@@ -2314,19 +2322,84 @@ router.post('/temporary-assignments/create', async (req, res) => {
     // Employees' rosters refresh quietly (no toast for everyone)
     broadcast('temporary-assignment:created', { roles: ['employee'] });
 
-    temporaryAssignmentInfo({ employeeId, shiftId }).then(info => info && notifyStaff({
-      roles: ['store_manager'],
-      storeId: info.fromStoreId,
-      exceptUserId: req.user.userId,
-      title: `Temporary staff – ${info.fromStore}`,
-      message: `${info.name} will work at ${info.toStore} on ${info.day}.`,
-      urlByRole: { store_manager: '/manager/temporary-assignments' }
-    })).catch(e => console.error('[Manager] temp assignment notify failed', e.message));
+    const info = await temporaryAssignmentInfo({ employeeId, shiftId }).catch(() => null);
+    if (info) {
+      notifyStaff({
+        roles: ['store_manager'],
+        storeId: info.fromStoreId,
+        exceptUserId: req.user.userId,
+        title: `Temporary staff request – ${info.fromStore}`,
+        message: `${info.toStore} is asking for ${info.name} on ${info.day}, ${info.hours}. Approve or decline.`,
+        urlByRole: { store_manager: '/manager/temporary-assignments' }
+      });
+    }
 
-    res.redirect('/manager/temporary-assignments?success=' + encodeURIComponent('Temporary assignment created successfully'));
+    res.redirect('/manager/temporary-assignments?success=' + encodeURIComponent(
+      `Request sent${info ? ` to ${info.fromStore}'s manager` : ''}. It becomes a shift once they approve it.`));
   } catch (e) {
     console.error('[Manager] create temporary assignment error', e);
     res.redirect('/manager/temporary-assignments?error=' + encodeURIComponent('Failed to create assignment'));
+  }
+});
+
+// Approve a request for one of this store's employees: it becomes a booked shift
+router.post('/temporary-assignments/:assignmentId/approve', async (req, res) => {
+  try {
+    const { assignmentId } = req.params;
+    const result = await approveTemporaryAssignment(req.user.userId, assignmentId);
+    if (!result.success) {
+      return res.redirect('/manager/temporary-assignments?error=' + encodeURIComponent(result.error));
+    }
+    broadcast('temporary-assignment:created', { roles: ['store_manager'], data: { message: 'Temporary staff approved' } });
+    broadcast('temporary-assignment:created', { roles: ['employee'] });
+
+    const info = await temporaryAssignmentInfo({ assignmentId }).catch(() => null);
+    if (info) {
+      notifyStaff({
+        roles: ['store_manager'],
+        storeId: info.toStoreId,
+        title: `Temporary staff approved – ${info.toStore}`,
+        message: `${info.name} from ${info.fromStore} will work on ${info.day}, ${info.hours}.`,
+        urlByRole: { store_manager: '/manager/temporary-assignments' }
+      });
+      sendPushNotification(info.employeeId, {
+        title: `Temporary shift at ${info.toStore}`,
+        message: `You're working at ${info.toStore} on ${info.day}, ${info.hours}. See My Roster.`,
+        data: { url: '/employee/my-roster' }
+      }).catch(e => console.error('[Manager] temp shift employee notify failed', e.message));
+    }
+    res.redirect('/manager/temporary-assignments?success=' + encodeURIComponent(
+      info ? `Approved: ${info.name} will work at ${info.toStore} on ${info.day}` : 'Request approved'));
+  } catch (e) {
+    console.error('[Manager] approve temporary assignment error', e);
+    res.redirect('/manager/temporary-assignments?error=' + encodeURIComponent('Failed to approve request'));
+  }
+});
+
+// Decline a request for one of this store's employees
+router.post('/temporary-assignments/:assignmentId/decline', async (req, res) => {
+  try {
+    const { assignmentId } = req.params;
+    const result = await declineTemporaryAssignment(req.user.userId, assignmentId);
+    if (!result.success) {
+      return res.redirect('/manager/temporary-assignments?error=' + encodeURIComponent(result.error));
+    }
+    broadcast('temporary-assignment:cancelled', { roles: ['store_manager'], data: { message: 'Temporary staff request declined' } });
+
+    const info = await temporaryAssignmentInfo({ assignmentId }).catch(() => null);
+    if (info) {
+      notifyStaff({
+        roles: ['store_manager'],
+        storeId: info.toStoreId,
+        title: `Temporary staff declined – ${info.toStore}`,
+        message: `${info.fromStore} declined ${info.name} for ${info.day}, ${info.hours}.`,
+        urlByRole: { store_manager: '/manager/temporary-assignments' }
+      });
+    }
+    res.redirect('/manager/temporary-assignments?success=' + encodeURIComponent('Request declined'));
+  } catch (e) {
+    console.error('[Manager] decline temporary assignment error', e);
+    res.redirect('/manager/temporary-assignments?error=' + encodeURIComponent('Failed to decline request'));
   }
 });
 

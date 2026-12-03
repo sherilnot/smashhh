@@ -19,9 +19,9 @@
 
   <!-- Create New Assignment -->
   <div style="background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; margin-bottom: 2rem; box-shadow: var(--shadow);">
-    <h2 style="font-size: 1.1rem; margin-bottom: 0.5rem; color: var(--ink);">Bring Employee to Your Store</h2>
+    <h2 style="font-size: 1.1rem; margin-bottom: 0.5rem; color: var(--ink);">Request an Employee from Another Store</h2>
     <p style="color: var(--muted); font-size: 0.85rem; margin-bottom: 1rem;">
-      Assign an employee from another store to work a shift at your store temporarily.
+      Ask for an employee from another store to work a shift at your store. Their own manager approves it before it becomes a shift.
     </p>
     
     <form method="POST" action="/manager/temporary-assignments/create" style="display: flex; flex-direction: column; gap: 1rem;">
@@ -111,102 +111,56 @@
       </div>
 
       <button type="submit" style="padding: 0.8rem 1.5rem; background: linear-gradient(135deg, #f4a300, #e8950a); color: var(--bun-dark); border: none; border-radius: 8px; font-weight: 700; font-size: 0.95rem; cursor: pointer; align-self: flex-start;">
-        ✓ Assign Employee to My Store
+        Send request
       </button>
     </form>
   </div>
 
-  <!-- Incoming Assignments (Employees coming to your store) -->
-  <div style="margin-bottom: 2rem;">
-    <h2 style="font-size: 1.1rem; margin-bottom: 1rem; color: var(--ink);">📥 Incoming Assignments</h2>
-    <p style="color: var(--muted); font-size: 0.85rem; margin-bottom: 0.8rem;">
-      Employees from other stores assigned to work at your store
-    </p>
-    
-    <% if (incoming.length === 0) { %>
-      <div class="empty">No incoming temporary assignments.</div>
-    <% } else { %>
-      <div style="display: flex; flex-direction: column; gap: 0.7rem;">
-        <% incoming.forEach(assignment => { %>
-          <div style="background: var(--warm-white); border: 1px solid var(--border); border-left: 4px solid #4CAF50; border-radius: 12px; padding: 1rem; box-shadow: var(--shadow);">
-            <div style="display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 0.5rem;">
-              <div style="flex: 1; min-width: 200px;">
-                <div style="font-weight: 700; font-size: 1rem; color: var(--ink);">
-                  <%= assignment.first_name %> <%= assignment.last_name %>
-                </div>
-                <div style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.2rem;">
-                  From: <strong><%= assignment.from_store_name %></strong>
-                </div>
-                <div style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.2rem;">
-                  Shift: <%= new Date(assignment.start_time).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) %> – 
-                  <%= new Date(assignment.end_time).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) %>
-                </div>
-                <% if (assignment.notes) { %>
-                  <div style="font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; padding: 0.4rem 0.6rem; background: #f9f9f9; border-radius: 6px;">
-                    💬 <%= assignment.notes %>
-                  </div>
-                <% } %>
-                <div style="font-size: 0.75rem; color: var(--muted); margin-top: 0.5rem;">
-                  Status: <span style="<%= assignment.booking_status === 'completed' ? 'color: #4CAF50; font-weight: 600;' : 'color: #ff9800; font-weight: 600;' %>">
-                    <%= assignment.booking_status.toUpperCase() %>
-                  </span>
-                </div>
-              </div>
-              <% if (assignment.booking_status !== 'completed' && new Date(assignment.start_time) > new Date()) { %>
-                <form method="POST" action="/manager/temporary-assignments/cancel/<%= assignment.id %>" style="margin: 0;" onsubmit="return confirm('Cancel this temporary assignment?')">
-                  <button type="submit" style="padding: 0.5rem 1rem; background: #ff4444; color: white; border: none; border-radius: 8px; font-weight: 600; font-size: 0.8rem; cursor: pointer;">
-                    Cancel
-                  </button>
-                </form>
-              <% } %>
-            </div>
-          </div>
-        <% }) %>
-      </div>
-    <% } %>
-  </div>
+  <%
+    var STATUS = {
+      pending:  { text: 'Waiting for approval', cls: 'pending' },
+      approved: { text: 'Approved',             cls: 'approved' },
+      declined: { text: 'Declined',             cls: 'declined' }
+    };
+    var when = function(a) {
+      return new Date(a.start_time).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' +
+        new Date(a.start_time).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) + '–' +
+        new Date(a.end_time).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+    };
+    var upcoming = function(a) { return new Date(a.start_time) > new Date() && a.booking_status !== 'completed'; };
+    var pendingForMe = outgoing.filter(function(a) { return a.status === 'pending'; }).length;
+  %>
 
-  <!-- Outgoing Assignments (Your employees going to other stores) -->
+  <!-- Requests for this store's staff: the home-store manager approves or declines -->
   <div style="margin-bottom: 2rem;">
-    <h2 style="font-size: 1.1rem; margin-bottom: 1rem; color: var(--ink);">📤 Outgoing Assignments</h2>
-    <p style="color: var(--muted); font-size: 0.85rem; margin-bottom: 0.8rem;">
-      Your employees assigned to work at other stores
-    </p>
-    
+    <h2 class="ta-h2">
+      <i data-lucide="inbox" class="ico"></i>Requests for your staff
+      <% if (pendingForMe > 0) { %><span class="ta-count"><%= pendingForMe %></span><% } %>
+    </h2>
+    <p class="ta-sub">Other stores asking to borrow your employees. A request only becomes a shift once you approve it.</p>
     <% if (outgoing.length === 0) { %>
-      <div class="empty">No outgoing temporary assignments.</div>
+      <div class="empty">No requests for your staff.</div>
     <% } else { %>
-      <div style="display: flex; flex-direction: column; gap: 0.7rem;">
-        <% outgoing.forEach(assignment => { %>
-          <div style="background: var(--warm-white); border: 1px solid var(--border); border-left: 4px solid #ff9800; border-radius: 12px; padding: 1rem; box-shadow: var(--shadow);">
-            <div style="display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 0.5rem;">
-              <div style="flex: 1; min-width: 200px;">
-                <div style="font-weight: 700; font-size: 1rem; color: var(--ink);">
-                  <%= assignment.first_name %> <%= assignment.last_name %>
-                </div>
-                <div style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.2rem;">
-                  To: <strong><%= assignment.to_store_name %></strong>
-                </div>
-                <div style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 0.2rem;">
-                  Shift: <%= new Date(assignment.start_time).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) %> – 
-                  <%= new Date(assignment.end_time).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) %>
-                </div>
-                <% if (assignment.notes) { %>
-                  <div style="font-size: 0.8rem; color: var(--muted); margin-top: 0.5rem; padding: 0.4rem 0.6rem; background: #f9f9f9; border-radius: 6px;">
-                    💬 <%= assignment.notes %>
-                  </div>
-                <% } %>
-                <div style="font-size: 0.75rem; color: var(--muted); margin-top: 0.5rem;">
-                  Status: <span style="<%= assignment.booking_status === 'completed' ? 'color: #4CAF50; font-weight: 600;' : 'color: #ff9800; font-weight: 600;' %>">
-                    <%= assignment.booking_status.toUpperCase() %>
-                  </span>
-                </div>
-              </div>
-              <% if (assignment.booking_status !== 'completed' && new Date(assignment.start_time) > new Date()) { %>
-                <form method="POST" action="/manager/temporary-assignments/cancel/<%= assignment.id %>" style="margin: 0;" onsubmit="return confirm('Cancel this temporary assignment?')">
-                  <button type="submit" style="padding: 0.5rem 1rem; background: #ff4444; color: white; border: none; border-radius: 8px; font-weight: 600; font-size: 0.8rem; cursor: pointer;">
-                    Cancel
-                  </button>
+      <div class="ta-list">
+        <% outgoing.forEach(function(a) { var st = STATUS[a.status] || STATUS.approved; %>
+          <div class="ta-item ta-<%= st.cls %>">
+            <div class="ta-item-main">
+              <div class="ta-item-name"><%= a.first_name %> <%= a.last_name %> <span class="ta-badge ta-badge-<%= st.cls %>"><%= st.text %></span></div>
+              <div class="ta-item-meta">To <strong><%= a.to_store_name %></strong> · <%= when(a) %></div>
+              <div class="ta-item-meta">Requested by <%= a.assigned_by_first_name %> <%= a.assigned_by_last_name || '' %></div>
+              <% if (a.notes) { %><div class="ta-item-note"><%= a.notes %></div><% } %>
+            </div>
+            <div class="ta-item-actions">
+              <% if (a.status === 'pending') { %>
+                <form method="POST" action="/manager/temporary-assignments/<%= a.id %>/approve" style="margin:0;">
+                  <button type="submit" class="ta-btn ta-btn-approve"><i data-lucide="check" class="ico"></i>Approve</button>
+                </form>
+                <form method="POST" action="/manager/temporary-assignments/<%= a.id %>/decline" style="margin:0;" onsubmit="return confirm('Decline this request?')">
+                  <button type="submit" class="ta-btn ta-btn-decline">Decline</button>
+                </form>
+              <% } else if (a.status === 'approved' && upcoming(a)) { %>
+                <form method="POST" action="/manager/temporary-assignments/cancel/<%= a.id %>" style="margin:0;" onsubmit="return confirm('Cancel this temporary shift?')">
+                  <button type="submit" class="ta-btn ta-btn-decline">Cancel</button>
                 </form>
               <% } %>
             </div>
@@ -216,8 +170,56 @@
     <% } %>
   </div>
 
+  <!-- Staff this store asked for -->
+  <div style="margin-bottom: 2rem;">
+    <h2 class="ta-h2"><i data-lucide="send" class="ico"></i>Staff you requested</h2>
+    <p class="ta-sub">Employees from other stores you asked for. Their own manager has to approve each request.</p>
+    <% if (incoming.length === 0) { %>
+      <div class="empty">You haven't requested anyone yet.</div>
+    <% } else { %>
+      <div class="ta-list">
+        <% incoming.forEach(function(a) { var st = STATUS[a.status] || STATUS.approved; %>
+          <div class="ta-item ta-<%= st.cls %>">
+            <div class="ta-item-main">
+              <div class="ta-item-name"><%= a.first_name %> <%= a.last_name %> <span class="ta-badge ta-badge-<%= st.cls %>"><%= st.text %></span></div>
+              <div class="ta-item-meta">From <strong><%= a.from_store_name %></strong> · <%= when(a) %></div>
+              <% if (a.notes) { %><div class="ta-item-note"><%= a.notes %></div><% } %>
+            </div>
+            <div class="ta-item-actions">
+              <% if (a.status !== 'declined' && upcoming(a)) { %>
+                <form method="POST" action="/manager/temporary-assignments/cancel/<%= a.id %>" style="margin:0;" onsubmit="return confirm('<%= a.status === 'pending' ? 'Withdraw this request?' : 'Cancel this temporary shift?' %>')">
+                  <button type="submit" class="ta-btn ta-btn-decline"><%= a.status === 'pending' ? 'Withdraw' : 'Cancel' %></button>
+                </form>
+              <% } %>
+            </div>
+          </div>
+        <% }) %>
+      </div>
+    <% } %>
+  </div>
 
   <style>
+    .ta-h2 { font-size: 1.05rem; margin-bottom: 0.3rem; color: var(--ink); display: flex; align-items: center; gap: 0.2rem; }
+    .ta-count { font-size: 0.72rem; font-weight: 700; background: var(--ketchup); color: #fff; border-radius: 999px; padding: 0.05rem 0.45rem; margin-left: 0.3rem; }
+    .ta-sub { color: var(--muted); font-size: 0.82rem; margin: 0 0 0.75rem; }
+    .ta-list { display: flex; flex-direction: column; gap: 0.6rem; }
+    .ta-item { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; background: var(--warm-white);
+               border: 1px solid var(--border); border-left: 4px solid #4caf50; border-radius: 12px; padding: 0.85rem 1rem; box-shadow: var(--shadow); }
+    .ta-item.ta-pending { border-left-color: #f4a300; }
+    .ta-item.ta-declined { border-left-color: #bdbdbd; opacity: 0.75; }
+    .ta-item-main { flex: 1; min-width: 200px; }
+    .ta-item-name { font-weight: 700; color: var(--ink); }
+    .ta-item-meta { font-size: 0.82rem; color: var(--text-secondary); margin-top: 0.15rem; }
+    .ta-item-note { font-size: 0.78rem; color: var(--muted); margin-top: 0.4rem; padding: 0.35rem 0.55rem; background: #f9f6f1; border-radius: 6px; }
+    .ta-badge { font-size: 0.66rem; font-weight: 700; padding: 0.12rem 0.45rem; border-radius: 999px; margin-left: 0.3rem; vertical-align: middle; white-space: nowrap; }
+    .ta-badge-pending { background: #fff3e0; color: #e65100; }
+    .ta-badge-approved { background: #e8f5e9; color: #2e7d32; }
+    .ta-badge-declined { background: #eeeeee; color: #757575; }
+    .ta-item-actions { display: flex; gap: 0.4rem; }
+    .ta-btn { display: inline-flex; align-items: center; gap: 0.15rem; padding: 0.5rem 0.9rem; border-radius: 8px; font-weight: 700; font-size: 0.82rem; cursor: pointer; }
+    .ta-btn .ico { margin-right: 0.15rem; }
+    .ta-btn-approve { background: #2e7d32; color: #fff; border: none; }
+    .ta-btn-decline { background: #fff; color: #c62828; border: 1px solid #f3c6c6; }
     .ta-chosen { font-size: 0.85rem; padding: 0.55rem 0.75rem; margin-bottom: 0.5rem; border-radius: 8px;
                  background: var(--cream); border: 1px dashed var(--border-strong); color: var(--muted); }
     .ta-chosen.picked { border-style: solid; border-color: #2e7d32; background: #e8f5e9; color: #1b5e20; font-weight: 600; }

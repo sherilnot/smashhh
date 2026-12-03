@@ -348,6 +348,83 @@ async function getSubmittedInvoices(page = 1, limit = 50) {
 }
 
 /**
+ * Every submitted invoice, grouped for browsing and downloading by period:
+ * an "All stores" group plus one per store, each split into months (newest
+ * first) and Monday–Sunday weeks within each month.
+ * @returns {Promise<Array<{ store: string|null, label: string, count: number,
+ *   months: Array<{ key, label, firstDay, count, weeks: Array<{ monday, label, count, invoices }> }> }>>}
+ *   store is null for the "All stores" group (exports without a store filter)
+ */
+async function getInvoiceArchive() {
+  const res = await pool.query(
+    `SELECT ri.id, to_char(ri.invoice_date, 'YYYY-MM-DD') AS day, ri.submitted_at,
+            s.name AS store_name, u.first_name, u.last_name
+     FROM received_invoices ri
+     JOIN stores s ON s.id = ri.store_id
+     JOIN users u ON u.id = ri.submitted_by
+     WHERE ri.status = 'submitted'
+     ORDER BY ri.invoice_date DESC, s.name`
+  );
+
+  const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const short = d => d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+  const weekLabel = (monday) => {
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    return monday.getMonth() === sunday.getMonth()
+      ? `${monday.getDate()}–${sunday.getDate()} ${sunday.toLocaleDateString('en-AU', { month: 'short' })}`
+      : `${short(monday)} – ${short(sunday)}`;
+  };
+
+  const groups = new Map([['', { store: null, label: 'All stores', count: 0, months: new Map() }]]);
+  for (const row of res.rows) {
+    const date = new Date(row.day + 'T00:00:00');
+    const monday = new Date(date);
+    monday.setDate(date.getDate() + (date.getDay() === 0 ? -6 : 1 - date.getDay()));
+    const monthKey = row.day.slice(0, 7);
+    const invoice = {
+      id: row.id,
+      day: row.day,
+      dayLabel: date.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }),
+      store: row.store_name,
+      by: `${row.first_name} ${row.last_name || ''}`.trim(),
+      submittedAt: row.submitted_at
+    };
+
+    if (!groups.has(row.store_name)) {
+      groups.set(row.store_name, { store: row.store_name, label: row.store_name, count: 0, months: new Map() });
+    }
+    for (const group of [groups.get(''), groups.get(row.store_name)]) {
+      group.count++;
+      if (!group.months.has(monthKey)) {
+        group.months.set(monthKey, {
+          key: monthKey,
+          label: date.toLocaleDateString('en-AU', { month: 'long', year: 'numeric' }),
+          firstDay: `${monthKey}-01`,
+          count: 0,
+          weeks: new Map()
+        });
+      }
+      const month = group.months.get(monthKey);
+      month.count++;
+      const weekKey = ymd(monday);
+      if (!month.weeks.has(weekKey)) {
+        month.weeks.set(weekKey, { monday: weekKey, label: weekLabel(monday), count: 0, invoices: [] });
+      }
+      const week = month.weeks.get(weekKey);
+      week.count++;
+      week.invoices.push(invoice);
+    }
+  }
+
+  const all = groups.get('');
+  const stores = [...groups.values()].filter(g => g.store).sort((a, b) => a.label.localeCompare(b.label));
+  return [all, ...stores]
+    .filter(g => g.count > 0)
+    .map(g => ({ ...g, months: [...g.months.values()].map(m => ({ ...m, weeks: [...m.weeks.values()] })) }));
+}
+
+/**
  * Get a specific invoice detail (for receiving manager).
  * @param {string} invoiceId
  * @returns {Promise<{ success: boolean, invoice?: object, error?: string }>}
@@ -393,5 +470,6 @@ module.exports = {
   addInvoiceItem,
   submitInvoice,
   getSubmittedInvoices,
-  getInvoiceDetail
+  getInvoiceDetail,
+  getInvoiceArchive
 };

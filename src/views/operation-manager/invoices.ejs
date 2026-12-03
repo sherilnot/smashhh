@@ -1,84 +1,103 @@
 <%- include('../partials/header', { title: 'Invoices', role: 'operation_manager', active: 'invoices', live: 'invoice:submitted,invoice:updated' }) %>
 
-  <h1>Invoices by Store</h1>
+  <style>
+    .inv-groups { display: flex; flex-direction: column; gap: 0.6rem; }
+    .inv-group, .inv-month { background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+    .inv-group { box-shadow: var(--shadow); }
+    .inv-group > summary, .inv-month > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 0.5rem; }
+    .inv-group > summary::-webkit-details-marker, .inv-month > summary::-webkit-details-marker { display: none; }
+    .inv-group > summary { padding: 0.85rem 1rem; }
+    .inv-group-name { font-weight: 700; color: var(--bun-dark); flex: 1; }
+    .inv-group.all .inv-group-name { color: var(--ink); }
+    .inv-meta { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+    .inv-arrow { color: var(--muted); transition: transform 0.2s; margin: 0; flex-shrink: 0; }
+    details[open] > summary .inv-arrow { transform: rotate(90deg); }
+    .inv-months { display: flex; flex-direction: column; gap: 0.45rem; padding: 0 0.7rem 0.75rem; }
+    .inv-month { background: #fff; }
+    .inv-month > summary { padding: 0.7rem 0.8rem; flex-wrap: wrap; }
+    .inv-month-name { font-weight: 700; flex: 1; min-width: 8rem; }
+    .inv-dl { display: flex; gap: 0.3rem; }
+    .inv-dl a { display: inline-flex; align-items: center; gap: 0.2rem; padding: 0.32rem 0.6rem; border-radius: 7px; font-size: 0.74rem;
+                font-weight: 700; text-decoration: none; white-space: nowrap; }
+    .inv-dl a .ico { width: 14px; height: 14px; margin: 0; }
+    .inv-dl .zip { background: linear-gradient(135deg, #1f4e79, #2e75b6); color: #fff; }
+    .inv-dl .csv { background: var(--warm-white); color: var(--ink); border: 1px solid var(--border); }
+    .inv-week { border-top: 1px solid #f0ebe3; }
+    .inv-week-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.8rem; flex-wrap: wrap; }
+    .inv-week-name { font-weight: 600; font-size: 0.9rem; flex: 1; min-width: 7rem; }
+    .inv-list { padding: 0 0.8rem 0.6rem; }
+    .inv-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.55rem; border-radius: 8px; background: var(--cream);
+               margin-top: 0.3rem; text-decoration: none; color: var(--ink); }
+    .inv-row-main { flex: 1; min-width: 0; }
+    .inv-row-day { font-weight: 600; font-size: 0.85rem; }
+    .inv-row-sub { font-size: 0.72rem; color: var(--muted); }
+    .inv-row .pdf { font-size: 0.72rem; font-weight: 700; color: #1f4e79; text-decoration: none; padding: 0.25rem 0.5rem;
+                    border: 1px solid #c9d8ea; border-radius: 6px; background: #fff; }
+  </style>
 
-  <% var storeNames = Object.keys(byStore); %>
-  <% if (storeNames.length === 0) { %>
+  <h1>Invoices</h1>
+  <p style="font-size:0.82rem; color:var(--muted); margin:-0.4rem 0 1rem;">
+    Every received invoice by store, month and week. <strong>ZIP</strong> downloads a folder of PDFs, <strong>CSV</strong> a spreadsheet.
+  </p>
+
+  <% if (groups.length === 0) { %>
     <div class="empty">No invoices submitted yet.</div>
   <% } else { %>
+    <div class="inv-groups">
+      <% groups.forEach(function(g) {
+           var storeParam = g.store ? 'store=' + encodeURIComponent(g.store) + '&' : '';
+           var exportUrl = function(period, date, format) {
+             return '/operation-manager/invoices-export?' + storeParam + 'period=' + period + '&date=' + date + (format ? '&format=' + format : '');
+           }; %>
+        <details class="inv-group<%= g.store ? '' : ' all' %>">
+          <summary>
+            <span class="inv-group-name"><%= g.label %></span>
+            <span class="inv-meta"><%= g.count %> invoice<%= g.count !== 1 ? 's' : '' %> · <%= g.months.length %> month<%= g.months.length !== 1 ? 's' : '' %></span>
+            <i data-lucide="chevron-right" class="ico inv-arrow"></i>
+          </summary>
 
-    <p style="font-size:0.8rem; color:var(--muted); margin-bottom:1rem;"><%= total %> invoice<%= total !== 1 ? 's' : '' %> total · Tap a store to expand</p>
+          <div class="inv-months">
+            <% g.months.forEach(function(m) { %>
+              <details class="inv-month">
+                <summary>
+                  <span class="inv-month-name"><%= m.label %></span>
+                  <span class="inv-meta"><%= m.count %> invoice<%= m.count !== 1 ? 's' : '' %></span>
+                  <span class="inv-dl">
+                    <a class="zip" href="<%= exportUrl('month', m.firstDay) %>" title="Folder of PDFs for <%= m.label %>"><i data-lucide="folder-down" class="ico"></i>ZIP</a>
+                    <a class="csv" href="<%= exportUrl('month', m.firstDay, 'csv') %>" title="Spreadsheet for <%= m.label %>">CSV</a>
+                  </span>
+                  <i data-lucide="chevron-right" class="ico inv-arrow"></i>
+                </summary>
 
-    <div style="display:flex; flex-direction:column; gap:0.6rem;">
-      <% storeNames.forEach(function(storeName, storeIdx) { %>
-        <% var invoices = byStore[storeName]; %>
-        <div style="background:var(--warm-white); border:1px solid var(--border); border-radius:12px; overflow:hidden; box-shadow:var(--shadow);">
-          <!-- Store header (clickable) -->
-          <div onclick="toggleStore('<%= storeIdx %>')" style="display:flex; align-items:center; justify-content:space-between; padding:0.85rem 1.1rem; cursor:pointer; user-select:none;">
-            <div>
-              <span style="font-weight:700; font-size:1rem; color:var(--bun-dark);"><%= storeName %></span>
-              <span style="font-size:0.78rem; color:var(--muted); margin-left:0.5rem;">(<%= invoices.length %> invoice<%= invoices.length !== 1 ? 's' : '' %>)</span>
-            </div>
-            <span id="arrow-<%= storeIdx %>" style="font-size:1.1rem; color:var(--muted); transition:transform 0.2s;">▸</span>
-          </div>
-
-          <!-- Per-store exports -->
-          <div style="display:flex; gap:0.4rem; flex-wrap:wrap; align-items:center; padding:0.5rem 1.1rem 0.7rem; border-top:1px solid var(--border); background:#f7f9fc;">
-            <span style="font-size:0.68rem; font-weight:700; color:var(--muted); text-transform:uppercase; margin-right:0.2rem;">PDF Folder:</span>
-            <a href="/operation-manager/invoices-export?store=<%= encodeURIComponent(storeName) %>&period=week"
-               title="ZIP containing one PDF per invoice for this week"
-               style="padding:0.35rem 0.7rem; font-size:0.74rem; font-weight:700; background:linear-gradient(135deg,#1d6f42,#217346); color:#fff; border-radius:6px; text-decoration:none;">
-              🗂 This Week
-            </a>
-            <a href="/operation-manager/invoices-export?store=<%= encodeURIComponent(storeName) %>&period=month"
-               title="ZIP containing one PDF per invoice for this month"
-               style="padding:0.35rem 0.7rem; font-size:0.74rem; font-weight:700; background:linear-gradient(135deg,#1f4e79,#2e75b6); color:#fff; border-radius:6px; text-decoration:none;">
-              🗂 This Month
-            </a>
-            <span style="width:1px; height:18px; background:var(--border); margin:0 0.15rem;"></span>
-            <a href="/operation-manager/invoices-export?store=<%= encodeURIComponent(storeName) %>&period=month&format=csv"
-               title="Spreadsheet of this month's figures"
-               style="padding:0.35rem 0.6rem; font-size:0.72rem; font-weight:600; background:var(--warm-white); color:var(--ink); border:1px solid var(--border); border-radius:6px; text-decoration:none;">
-              Spreadsheet
-            </a>
-          </div>
-
-          <!-- Invoice list (collapsed by default) -->
-          <div id="store-<%= storeIdx %>" style="display:none; border-top:1px solid var(--border);">
-            <% invoices.forEach(function(inv) { %>
-              <a href="/operation-manager/invoices/<%= inv.id %>"
-                 style="display:flex; align-items:center; gap:0.75rem; padding:0.65rem 1.1rem; text-decoration:none; color:var(--ink); border-top:1px solid var(--border);">
-                <div style="flex:1; min-width:0;">
-                  <div style="font-weight:600; font-size:0.88rem;"><%= formatDate(inv.invoice_date) %></div>
-                  <div style="font-size:0.75rem; color:var(--muted);"><%= inv.first_name %> <%= inv.last_name %></div>
-                </div>
-                <div style="font-size:0.72rem; color:var(--muted); text-align:right; flex-shrink:0;">
-                  <% if (inv.submitted_at) { %>
-                    <%= formatDateShort(inv.submitted_at) %>
-                  <% } %>
-                </div>
-                <span style="color:var(--muted); font-size:0.9rem;">›</span>
-              </a>
+                <% m.weeks.forEach(function(w) { %>
+                  <div class="inv-week">
+                    <div class="inv-week-head">
+                      <span class="inv-week-name">Week <%= w.label %></span>
+                      <span class="inv-meta"><%= w.count %> invoice<%= w.count !== 1 ? 's' : '' %></span>
+                      <span class="inv-dl">
+                        <a class="zip" href="<%= exportUrl('week', w.monday) %>" title="Folder of PDFs for week <%= w.label %>"><i data-lucide="folder-down" class="ico"></i>ZIP</a>
+                        <a class="csv" href="<%= exportUrl('week', w.monday, 'csv') %>" title="Spreadsheet for week <%= w.label %>">CSV</a>
+                      </span>
+                    </div>
+                    <div class="inv-list">
+                      <% w.invoices.forEach(function(inv) { %>
+                        <div class="inv-row">
+                          <a href="/operation-manager/invoices/<%= inv.id %>" class="inv-row-main" style="text-decoration:none; color:inherit;">
+                            <div class="inv-row-day"><%= inv.dayLabel %><%= g.store ? '' : ' · ' + inv.store %></div>
+                            <div class="inv-row-sub">by <%= inv.by %></div>
+                          </a>
+                          <a class="pdf" href="/operation-manager/invoices/<%= inv.id %>/download">PDF</a>
+                        </div>
+                      <% }); %>
+                    </div>
+                  </div>
+                <% }); %>
+              </details>
             <% }); %>
           </div>
-        </div>
+        </details>
       <% }); %>
     </div>
-
   <% } %>
-
-  <script>
-    function toggleStore(idx) {
-      var panel = document.getElementById('store-' + idx);
-      var arrow = document.getElementById('arrow-' + idx);
-      if (panel.style.display === 'none') {
-        panel.style.display = 'block';
-        arrow.style.transform = 'rotate(90deg)';
-      } else {
-        panel.style.display = 'none';
-        arrow.style.transform = 'rotate(0deg)';
-      }
-    }
-  </script>
 
 <%- include('../partials/footer') %>

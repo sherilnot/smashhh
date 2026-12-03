@@ -1,6 +1,6 @@
 const express = require('express');
 const { requireAuth, roleGuard } = require('../middleware/auth');
-const { getSubmittedInvoices, getInvoiceDetail } = require('../services/receivedInvoiceService');
+const { getInvoiceDetail, getInvoiceArchive } = require('../services/receivedInvoiceService');
 const { getSubmittedTimesheets, getTimesheetDetail } = require('../services/timesheetService');
 const { getCashSubmissionDetail, getCashReportsByStore } = require('../services/cashSubmissionService');
 const { generateInvoicePdf } = require('../services/invoicePdfService');
@@ -20,27 +20,12 @@ router.get('/dashboard', (req, res) => {
 // List all submitted invoices from shop managers — grouped by store
 router.get('/invoices', async (req, res) => {
   try {
-    const { invoices, total } = await getSubmittedInvoices(1, 200);
-
-    // Group by store_name
-    const byStore = {};
-    invoices.forEach(inv => {
-      if (!byStore[inv.store_name]) byStore[inv.store_name] = [];
-      byStore[inv.store_name].push(inv);
-    });
-
-    res.render('operation-manager/invoices', {
-      user: req.user,
-      byStore,
-      total
-    });
+    // Every submitted invoice: All stores + each store, by month and week
+    const groups = await getInvoiceArchive();
+    res.render('operation-manager/invoices', { user: req.user, groups });
   } catch (e) {
     console.error('[OperationManager] invoices error', e);
-    res.render('operation-manager/invoices', {
-      user: req.user,
-      byStore: {},
-      total: 0
-    });
+    res.render('operation-manager/invoices', { user: req.user, groups: [] });
   }
 });
 

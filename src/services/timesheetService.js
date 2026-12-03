@@ -1,4 +1,5 @@
 const { pool } = require('../config/database');
+const { getStoreShifts } = require('./shiftTimingService');
 const { getRosterWeek } = require('./rosterService');
 
 /**
@@ -484,11 +485,8 @@ async function getTimesheetDetail(timesheetId) {
   }
 
   // Shift type colors (same as roster/timesheet)
-  const SHIFT_TYPES = [
-    { label: '11:00 – 5:30', startH: 11, startM: 0, endH: 17, endM: 30, color: '#C8E6C9' },
-    { label: '5:30 – 9:00', startH: 17, startM: 30, endH: 21, endM: 0, color: '#FFF59D' },
-    { label: '11:00 – 9:00', startH: 11, startM: 0, endH: 21, endM: 0, color: '#B3E5FC' }
-  ];
+  // This store's standard shifts (Shift Timing page), used to label each entry
+  const SHIFT_TYPES = await getStoreShifts(timesheet.store_id);
 
   // Group entries by employee
   const employeeMap = new Map();

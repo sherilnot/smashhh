@@ -11,6 +11,7 @@ const router = express.Router();
 
 const { notifyOnSuccess } = require('../services/realtimeService');
 const { notifyFromUser } = require('../services/staffNotifyService');
+const { getShiftMap, getShiftMapForEmployee, getStoreShifts } = require('../services/shiftTimingService');
 
 // Phone notifications to the store's managers about crew shift requests
 const PUSH_SHIFT_REQUEST = {
@@ -141,9 +142,14 @@ router.get('/shifts', async (req, res) => {
       });
     }
 
+    // This store's standard shift times, e.g. { '11-1730': '11:00–5:30' }
+    const shiftMap = await getShiftMapForEmployee(req.user.userId);
+    const shiftTimes = Object.fromEntries(Object.values(shiftMap).map(t => [t.code, t.label.replace(' – ', '–')]));
+
     res.render('employee/shifts', { 
       shifts, 
       nextWeekDays,
+      shiftTimes,
       submissionStatus,
       error: req.query.error || null,
       success: req.query.success || null
@@ -200,11 +206,7 @@ router.post('/book-weekly-shifts', async (req, res) => {
       [req.user.userId, storeId, nextMonday, nextSunday]
     );
 
-    const SHIFT_MAP = {
-      '11-1730': { startH: 11, startM: 0, endH: 17, endM: 30 },
-      '1730-2100': { startH: 17, startM: 30, endH: 21, endM: 0 },
-      '11-2100': { startH: 11, startM: 0, endH: 21, endM: 0 }
-    };
+    const SHIFT_MAP = await getShiftMap(storeId); // this store's standard shift times
 
     let bookedCount = 0;
     const errors = [];
@@ -320,7 +322,7 @@ router.post('/book-weekly-shifts', async (req, res) => {
       const code = req.body[key];
       const available = code !== 'none';
       if (available) availableDays++;
-      const preset = { '11-1730': ['11:00', '17:30'], '1730-2100': ['17:30', '21:00'], '11-2100': ['11:00', '21:00'] }[code];
+      const preset = SHIFT_MAP[code] ? [SHIFT_MAP[code].start, SHIFT_MAP[code].end] : null;
       const times = !available ? [null, null]
         : preset || [req.body[`custom_start_${date}`] || null, req.body[`custom_end_${date}`] || null];
       await pool.query(
@@ -368,11 +370,7 @@ router.post('/book-weekly-shifts', async (req, res) => {
 router.post('/book-shift', notifyOnSuccess('shifts:changed', ['store_manager'], 'Shift requests updated', PUSH_SHIFT_REQUEST), async (req, res) => {
   const { day, shiftType, customStart, customEnd } = req.body;
   try {
-    const SHIFT_MAP = {
-      '11-1730': { startH: 11, startM: 0, endH: 17, endM: 30 },
-      '1730-2100': { startH: 17, startM: 30, endH: 21, endM: 0 },
-      '11-2100': { startH: 11, startM: 0, endH: 21, endM: 0 }
-    };
+    const SHIFT_MAP = await getShiftMapForEmployee(req.user.userId);
 
     const [y, m, d2] = day.split('-').map(Number);
     let startTime, endTime;

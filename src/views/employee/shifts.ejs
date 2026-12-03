@@ -1,6 +1,13 @@
-<%- include('../partials/header', { title: 'Book Shifts', role: 'employee', active: 'shifts', live: 'shifts:changed,roster:published' }) %>
+<%- include('../partials/header', { title: 'Update Availability', role: 'employee', active: 'shifts', live: 'shifts:changed,roster:published' }) %>
+  <%
+    /* This store's standard shift times (Shift Timing page); defaults if not provided */
+    var shiftTime = function(code) {
+      var t = (typeof shiftTimes !== 'undefined' && shiftTimes) ? shiftTimes : {};
+      return t[code] || { '11-1730': '11:00–5:30', '1730-2100': '5:30–9:00', '11-2100': '11:00–9:00' }[code];
+    };
+  %>
 
-  <h1>Book Shifts</h1>
+  <h1>Update Availability</h1>
 
   <% if (error) { %><div class="error"><%= error %></div><% } %>
   <% if (typeof success !== 'undefined' && success) { %><div class="msg"><%= success %></div><% } %>
@@ -46,11 +53,11 @@
           </button>
           <button type="button" onclick="fillWeek('11-1730')"
                   style="display:block; text-align:center; padding:0.6rem 0.5rem; font-size:0.82rem; font-weight:700; background:#e8f5e9; color:#2e7d32; border:1.5px solid #a5d6a7; border-radius:9px; cursor:pointer;">
-            <i data-lucide="sunrise" class="ico"></i>All Mornings<br><span style="font-size:0.68rem; font-weight:500; opacity:0.8;">11:00–5:30</span>
+            <i data-lucide="sunrise" class="ico"></i>All Mornings<br><span style="font-size:0.68rem; font-weight:500; opacity:0.8;"><%= shiftTime('11-1730') %></span>
           </button>
           <button type="button" onclick="fillWeek('1730-2100')"
                   style="display:block; text-align:center; padding:0.6rem 0.5rem; font-size:0.82rem; font-weight:700; background:#fff3e0; color:#e65100; border:1.5px solid #ffcc80; border-radius:9px; cursor:pointer;">
-            <i data-lucide="sunset" class="ico"></i>All Evenings<br><span style="font-size:0.68rem; font-weight:500; opacity:0.8;">5:30–9:00</span>
+            <i data-lucide="sunset" class="ico"></i>All Evenings<br><span style="font-size:0.68rem; font-weight:500; opacity:0.8;"><%= shiftTime('1730-2100') %></span>
           </button>
           <button type="button" onclick="fillWeek('none')"
                   style="display:block; text-align:center; padding:0.6rem 0.5rem; font-size:0.82rem; font-weight:700; background:#f5f5f5; color:#666; border:1.5px solid #ddd; border-radius:9px; cursor:pointer;">
@@ -81,7 +88,7 @@
                 <input type="radio" name="shift_<%= d.date %>" value="11-1730" style="width: 18px; height: 18px; accent-color: #2e7d32;">
                 <div>
                   <div style="font-weight: 600; font-size: 0.85rem; color: #2e7d32;">Morning</div>
-                  <div style="font-size: 0.75rem; color: var(--muted);">11:00–5:30</div>
+                  <div style="font-size: 0.75rem; color: var(--muted);"><%= shiftTime('11-1730') %></div>
                 </div>
               </label>
 
@@ -89,7 +96,7 @@
                 <input type="radio" name="shift_<%= d.date %>" value="1730-2100" style="width: 18px; height: 18px; accent-color: #e65100;">
                 <div>
                   <div style="font-weight: 600; font-size: 0.85rem; color: #e65100;">Evening</div>
-                  <div style="font-size: 0.75rem; color: var(--muted);">5:30–9:00</div>
+                  <div style="font-size: 0.75rem; color: var(--muted);"><%= shiftTime('1730-2100') %></div>
                 </div>
               </label>
 
@@ -97,7 +104,7 @@
                 <input type="radio" name="shift_<%= d.date %>" value="11-2100" style="width: 18px; height: 18px; accent-color: #1565c0;">
                 <div>
                   <div style="font-weight: 600; font-size: 0.85rem; color: #1565c0;">Full Day</div>
-                  <div style="font-size: 0.75rem; color: var(--muted);">11:00–9:00</div>
+                  <div style="font-size: 0.75rem; color: var(--muted);"><%= shiftTime('11-2100') %></div>
                 </div>
               </label>
 

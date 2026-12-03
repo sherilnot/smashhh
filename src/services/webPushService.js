@@ -133,8 +133,8 @@ async function sendPushNotification(employeeId, payload) {
 
     // Also deliver to the employee's iOS app devices (APNs)
     const native = await sendNativePushNotification(employeeId, {
-      title: payload.title || 'Book Your Shifts',
-      message: payload.message || payload.body || 'Don\'t forget to book your shifts!',
+      title: payload.title || 'Update your availability',
+      message: payload.message || payload.body || 'Please update your availability for next week.',
       data: payload.data || { url: '/employee/shifts' }
     });
 
@@ -144,8 +144,8 @@ async function sendPushNotification(employeeId, payload) {
     }
 
     const notificationPayload = JSON.stringify({
-      title: payload.title || 'Book Your Shifts',
-      message: payload.message || payload.body || 'Don\'t forget to book your shifts!',
+      title: payload.title || 'Update your availability',
+      message: payload.message || payload.body || 'Please update your availability for next week.',
       data: payload.data || { url: '/employee/shifts' }
     });
 
@@ -234,8 +234,8 @@ async function sendShiftBookingReminders() {
     const notifications = employees.map(emp => ({
       employeeId: emp.id,
       payload: {
-        title: '🍔 Book Your Shifts',
-        message: `It's ${dayNames[currentDay]}! Don't forget to book your shifts for next week before Saturday ends.`,
+        title: 'Update your availability',
+        message: `It's ${dayNames[currentDay]}! Please update your availability for next week before Saturday ends.`,
         data: {
           url: '/employee/shifts',
           urgency,

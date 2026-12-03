@@ -20,7 +20,7 @@ const {
   deleteExpense
 } = require('../services/shopExpenseService');
 const { broadcast, notifyOnSuccess } = require('../services/realtimeService');
-const { notifyFromUser, notifyStaff } = require('../services/staffNotifyService');
+const { notifyFromUser, notifyStaff, notifyShiftsApproved } = require('../services/staffNotifyService');
 const { 
   createTemporaryAssignment, 
   getIncomingAssignments, 
@@ -141,19 +141,8 @@ const cashUpload = multer({
 const router = express.Router();
 router.use(requireAuth, roleGuard('store_manager'));
 
-// Fixed shift types - used by both roster and timesheet
-const SHIFT_TYPES = [
-  { label: '11:00 – 5:30', startH: 11, startM: 0, endH: 17, endM: 30, color: '#C8E6C9' },  // soft green
-  { label: '5:30 – 9:00', startH: 17, startM: 30, endH: 21, endM: 0, color: '#FFF59D' },   // soft yellow
-  { label: '11:00 – 9:00', startH: 11, startM: 0, endH: 21, endM: 0, color: '#B3E5FC' }    // soft blue
-];
-
-// Shift type codes used by roster/temporary-assignment forms
-const SHIFT_MAP = {
-  '11-1730': { startH: 11, startM: 0, endH: 17, endM: 30 },
-  '1730-2100': { startH: 17, startM: 30, endH: 21, endM: 0 },
-  '11-2100': { startH: 11, startM: 0, endH: 21, endM: 0 }
-};
+// Standard shift times are per store (Shift Timing page); see shiftTimingService
+const { getStoreShifts, getShiftMap, saveStoreShifts, resetStoreShifts } = require('../services/shiftTimingService');
 
 /**
  * Shift rows are only created when first booked, so find the store's shift
@@ -162,7 +151,7 @@ const SHIFT_MAP = {
  */
 async function findOrCreateStoreShift(storeId, day, shiftType, customStart, customEnd) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return null;
-  let st = SHIFT_MAP[shiftType];
+  let st = (await getShiftMap(storeId))[shiftType];
   if (shiftType === 'custom') {
     const times = [customStart, customEnd].map(t => /^([01]\d|2[0-3]):([0-5]\d)$/.exec(t || ''));
     if (!times[0] || !times[1]) return null;
@@ -256,6 +245,7 @@ router.post('/confirm', notifyOnSuccess('shifts:changed', ['employee', 'store_ma
     return res.status(403).send('403 Forbidden: You do not have access to this resource.');
   }
   if (result.success) {
+    notifyShiftsApproved([bookingId]); // phone notification to the employee
     return res.redirect('/manager/pending');
   }
   const { hasManagedStore, requests } = await getPendingRequests(req.user.userId);
@@ -272,9 +262,12 @@ router.post('/confirm-all', notifyOnSuccess('shifts:changed', ['employee', 'stor
   let bookingIds = req.body['bookingIds[]'] || req.body.bookingIds || [];
   if (!Array.isArray(bookingIds)) bookingIds = [bookingIds];
   
+  const approved = [];
   for (const id of bookingIds) {
-    await confirmBooking(req.user.userId, req.user.userRole, id);
+    const result = await confirmBooking(req.user.userId, req.user.userRole, id);
+    if (result.success) approved.push(id);
   }
+  notifyShiftsApproved(approved); // one phone notification per employee
   return res.redirect('/manager/pending');
 });
 
@@ -412,6 +405,7 @@ router.get('/roster', async (req, res) => {
       });
     }
     const storeId = storeRes.rows[0].store_id;
+    const SHIFT_TYPES = await getStoreShifts(storeId);
 
     // Get all confirmed + completed bookings for the week (roster doesn't change after ending)
     const bookingsRes = await pool.query(
@@ -520,11 +514,8 @@ router.get('/roster', async (req, res) => {
     // Comes from the saved weekly availability, so it stays visible after the
     // manager approves or assigns shifts. Reference only: nothing here puts
     // anyone on the roster.
-    const AVAIL_SHIFTS = {
-      '11-1730': { label: 'Morning', cls: 'am', start: '11:00', end: '17:30' },
-      '1730-2100': { label: 'Evening', cls: 'pm', start: '17:30', end: '21:00' },
-      '11-2100': { label: 'Full Day', cls: 'full', start: '11:00', end: '21:00' }
-    };
+    const AVAIL_CLASS = { '11-1730': 'am', '1730-2100': 'pm', '11-2100': 'full' };
+    const AVAIL_SHIFTS = Object.fromEntries(SHIFT_TYPES.map(t => [t.code, { label: t.name, cls: AVAIL_CLASS[t.code], start: t.start, end: t.end }]));
     /** "17:30" -> "5:30", "11:00" -> "11": short times for the availability pills */
     const shortTime = (hhmm) => {
       if (!hhmm) return '';
@@ -653,6 +644,7 @@ router.post('/roster/publish', async (req, res) => {
       return res.redirect(`/manager/roster?date=${weekStart || ''}&error=${encodeURIComponent('No store assignment')}`);
     }
     const storeId = storeRes.rows[0].store_id;
+    const SHIFT_TYPES = await getStoreShifts(storeId);
 
     // Parse week bounds
     const [y, m, d2] = weekStart.split('-').map(Number);
@@ -733,16 +725,20 @@ router.post('/roster/publish', async (req, res) => {
       return res.redirect(`/manager/roster?date=${weekStart}&error=${encodeURIComponent(result.error)}`);
     }
 
-    // Send push notifications to all employees in the store
+    // Send push notifications to all employees in the store:
+    // "Roster from Nov 30 to Dec 6 is ready. Please check."
     const { sendPushNotification } = require('../services/webPushService');
+    const [wsY, wsM, wsD] = weekStart.split('-').map(Number);
+    const shortDay = (d) => d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const rosterRange = `${shortDay(new Date(wsY, wsM - 1, wsD))} to ${shortDay(weDate)}`;
     const empIds = await pool.query(
       `SELECT employee_id FROM store_employee_assignments WHERE store_id = $1`,
       [storeId]
     );
     for (const row of empIds.rows) {
       sendPushNotification(row.employee_id, {
-        title: '📋 Roster Published',
-        message: `Your roster for ${weekStart} is ready. Check your shifts!`,
+        title: 'Roster ready',
+        message: `Roster from ${rosterRange} is ready. Please check.`,
         data: { url: '/employee/my-roster' }
       }).catch(() => {}); // Fire and forget
     }
@@ -811,6 +807,7 @@ router.post('/roster/assign', notifyOnSuccess('roster:updated', ['employee', 'st
     // shift row and re-checks occupied capacity first, exactly like
     // bookShift()/applyDecision() already do, so a manager can never assign
     // more employees to a shift than its capacity allows.
+    let assignedBookingId = null;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -823,7 +820,7 @@ router.post('/roster/assign', notifyOnSuccess('roster:updated', ['employee', 'st
       const capacity = capRes.rows[0]?.capacity ?? 0;
 
       const dupRes = await client.query(
-        `SELECT id FROM shift_bookings
+        `SELECT id, booking_status FROM shift_bookings
          WHERE shift_id = $1 AND employee_id = $2 AND booking_status IN ('pending', 'confirmed')`,
         [targetShiftId, employeeId]
       );
@@ -835,13 +832,24 @@ router.post('/roster/assign', notifyOnSuccess('roster:updated', ['employee', 'st
       );
       const occupied = parseInt(countRes.rows[0].count);
 
-      if (dupRes.rows.length === 0 && occupied < capacity) {
+      if (dupRes.rows.length > 0 && dupRes.rows[0].booking_status === 'pending') {
+        // Assigning someone who asked for this shift approves their request
         await client.query(
+          `UPDATE shift_bookings
+           SET booking_status = 'confirmed', decided_by_manager_id = $2, decided_at = CURRENT_TIMESTAMP
+           WHERE id = $1`,
+          [dupRes.rows[0].id, req.user.userId]
+        );
+        assignedBookingId = dupRes.rows[0].id;
+      } else if (dupRes.rows.length === 0 && occupied < capacity) {
+        const ins = await client.query(
           `INSERT INTO shift_bookings (shift_id, employee_id, booking_status, assigned_by)
            VALUES ($1, $2, 'confirmed', $3)
-           ON CONFLICT DO NOTHING`,
+           ON CONFLICT DO NOTHING
+           RETURNING id`,
           [targetShiftId, employeeId, req.user.userId]
         );
+        if (ins.rows[0]) assignedBookingId = ins.rows[0].id;
       }
 
       await client.query('COMMIT');
@@ -851,6 +859,8 @@ router.post('/roster/assign', notifyOnSuccess('roster:updated', ['employee', 'st
     } finally {
       client.release();
     }
+
+    if (assignedBookingId) notifyShiftsApproved([assignedBookingId]); // tell the employee
 
     res.redirect(`/manager/roster?date=${weekStart || ''}&edit=1`);
   } catch (e) {
@@ -1089,6 +1099,7 @@ router.get('/timesheet', async (req, res) => {
     }
 
     // Build day labels and date keys (Mon..Sun)
+    const SHIFT_TYPES = await getStoreShifts(await managerStoreId(req.user.userId));
     const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
     const dayDates = [];
     for (let i = 0; i < 7; i++) {
@@ -2028,6 +2039,34 @@ router.post('/maintenance/submit', maintenanceUpload.array('media', 10), async (
   }
 });
 
+// ─── Shift Timing (this store's standard shift times) ───────────────────────────
+
+router.get('/shift-timing', async (req, res) => {
+  const storeId = await managerStoreId(req.user.userId);
+  res.render('manager/shift-timing', {
+    user: req.user,
+    hasStore: !!storeId,
+    shifts: await getStoreShifts(storeId),
+    error: req.query.error || null,
+    success: req.query.success || null
+  });
+});
+
+router.post('/shift-timing', notifyOnSuccess('roster:updated', ['employee', 'store_manager']), async (req, res) => {
+  const storeId = await managerStoreId(req.user.userId);
+  if (!storeId) return res.redirect('/manager/shift-timing?error=' + encodeURIComponent('No store assignment'));
+  const result = await saveStoreShifts(storeId, req.body.times || {}, req.user.userId);
+  if (!result.success) return res.redirect('/manager/shift-timing?error=' + encodeURIComponent(result.error));
+  res.redirect('/manager/shift-timing?success=saved');
+});
+
+router.post('/shift-timing/reset', notifyOnSuccess('roster:updated', ['employee', 'store_manager']), async (req, res) => {
+  const storeId = await managerStoreId(req.user.userId);
+  if (!storeId) return res.redirect('/manager/shift-timing?error=' + encodeURIComponent('No store assignment'));
+  await resetStoreShifts(storeId);
+  res.redirect('/manager/shift-timing?success=reset');
+});
+
 // ─── Shop Expenses ──────────────────────────────────────────────────────────────
 
 const EXPENSE_UPLOAD_DIR = path.join(__dirname, '../../public/uploads/expenses');
@@ -2119,11 +2158,12 @@ router.get('/temporary-assignments', async (req, res) => {
     existingShifts.rows.forEach(s => {
       existingBySlot[`${new Date(s.start_time).getTime()}-${new Date(s.end_time).getTime()}`] = s;
     });
+    const shiftMap = await getShiftMap(await managerStoreId(req.user.userId));
     const now = new Date();
     const shifts = [];
     for (let i = 0; i < 14; i++) {
       const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
-      Object.entries(SHIFT_MAP).forEach(([code, st]) => {
+      Object.entries(shiftMap).forEach(([code, st]) => {
         const start = new Date(date.getFullYear(), date.getMonth(), date.getDate(), st.startH, st.startM, 0);
         const end = new Date(date.getFullYear(), date.getMonth(), date.getDate(), st.endH, st.endM, 0);
         if (start <= now) return;

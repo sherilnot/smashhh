@@ -125,8 +125,8 @@ async function checkShiftBookingReminder(employeeId) {
       const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
       return {
         needsReminder: true,
-        message: `🍔 Shift Reminder: It's ${dayNames[currentDay]}! Don't forget to book your shifts for next week before Saturday ends.`,
-        title: 'Book Your Shifts',
+        message: `🍔 Shift Reminder: It's ${dayNames[currentDay]}! Please update your availability for next week before Saturday ends.`,
+        title: 'Update your availability',
         urgency: currentDay === 6 ? 'high' : 'normal' // More urgent on Saturday
       };
     }

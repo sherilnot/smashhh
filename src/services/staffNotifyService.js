@@ -99,4 +99,44 @@ function notifyFromUser(userId, { roles, title, message, urlByRole, storeScoped 
     .catch(e => console.error('[StaffNotify] notifyFromUser failed', e.message));
 }
 
-module.exports = { notifyStaff, notifyFromUser, HOME_BY_ROLE };
+/**
+ * Tell employees their shift requests were approved. Several approvals for the
+ * same person (e.g. "Approve all") become one notification.
+ * @param {string[]} bookingIds
+ */
+async function notifyShiftsApproved(bookingIds) {
+  try {
+    if (!bookingIds || bookingIds.length === 0) return;
+    const res = await pool.query(
+      `SELECT sb.employee_id, s.start_time, s.end_time, st.name AS store_name
+       FROM shift_bookings sb
+       JOIN shifts s ON s.id = sb.shift_id
+       LEFT JOIN stores st ON st.id = s.store_id
+       WHERE sb.id = ANY($1) AND sb.booking_status = 'confirmed'
+       ORDER BY s.start_time`,
+      [bookingIds]
+    );
+    const byEmployee = {};
+    res.rows.forEach(r => { (byEmployee[r.employee_id] = byEmployee[r.employee_id] || []).push(r); });
+
+    const day = d => new Date(d).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
+    const time = d => new Date(d).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+
+    for (const [employeeId, shifts] of Object.entries(byEmployee)) {
+      const where = shifts[0].store_name ? ` at ${shifts[0].store_name}` : '';
+      const one = shifts.length === 1;
+      const message = one
+        ? `Your shift on ${day(shifts[0].start_time)}, ${time(shifts[0].start_time)}–${time(shifts[0].end_time)}${where} is approved.`
+        : `Your shifts on ${shifts.map(s => day(s.start_time)).join(', ')}${where} are approved.`;
+      await sendPushNotification(employeeId, {
+        title: one ? 'Shift approved' : `${shifts.length} shifts approved`,
+        message,
+        data: { url: '/employee/my-shifts' }
+      }).catch(e => console.error('[StaffNotify] approval send failed', employeeId, e.message));
+    }
+  } catch (error) {
+    console.error('[StaffNotify] notifyShiftsApproved failed', error.message);
+  }
+}
+
+module.exports = { notifyStaff, notifyFromUser, notifyShiftsApproved, HOME_BY_ROLE };

@@ -1,0 +1,82 @@
+<%- include('../partials/header', { title: 'Shift Timing', role: 'store_manager', active: 'shift-timing' }) %>
+
+  <style>
+    .stm-note { font-size: 0.85rem; color: var(--muted); margin: -0.4rem 0 1rem; }
+    .stm-card { background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; padding: 0.9rem 1rem;
+                margin-bottom: 0.6rem; box-shadow: var(--shadow); }
+    .stm-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.6rem; }
+    .stm-icon { width: 2rem; height: 2rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
+    .stm-icon .ico { width: 18px; height: 18px; margin: 0; }
+    .stm-name { font-weight: 700; color: var(--bun-dark); flex: 1; }
+    .stm-default { font-size: 0.72rem; color: var(--muted); }
+    .stm-custom { font-size: 0.68rem; font-weight: 700; padding: 0.1rem 0.45rem; border-radius: 999px; background: #fff3e0; color: #e65100; }
+    .stm-times { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+    .stm-times label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.78rem; color: var(--muted); }
+    .stm-times input { padding: 0.6rem; border: 1px solid var(--border); border-radius: 8px; font-size: 1rem; background: white; width: 100%; }
+    .stm-info { font-size: 0.8rem; color: var(--text-secondary); background: var(--cream); border: 1px solid var(--border);
+                border-radius: 10px; padding: 0.7rem 0.85rem; margin: 1rem 0; line-height: 1.5; }
+    .stm-actions { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
+    .stm-save { padding: 0.8rem 1.4rem; border: none; border-radius: 10px; font-weight: 700; font-size: 0.95rem; color: #fff; cursor: pointer;
+                background: linear-gradient(135deg, var(--ketchup), var(--ketchup-dark)); }
+    .stm-reset { padding: 0.75rem 1rem; border: 1px solid var(--border); border-radius: 10px; background: var(--warm-white);
+                 color: var(--text-secondary); font-weight: 600; cursor: pointer; }
+  </style>
+
+  <h1>Shift Timing</h1>
+  <p class="stm-note">Set the start and end times of your store's standard shifts.</p>
+
+  <% if (error) { %><div class="error"><%= error %></div><% } %>
+  <% if (success === 'saved') { %><div class="msg"><i data-lucide="circle-check" class="ico"></i>Shift times saved</div><% } %>
+  <% if (success === 'reset') { %><div class="msg"><i data-lucide="circle-check" class="ico"></i>Shift times reset to the defaults</div><% } %>
+
+  <% if (!hasStore) { %>
+    <div class="empty">You're not assigned to a store yet.</div>
+  <% } else { %>
+    <%
+      var LOOK = {
+        '11-1730':   { icon: 'sunrise', bg: '#e8f5e9', fg: '#2e7d32', def: '11:00 – 5:30' },
+        '1730-2100': { icon: 'sunset',  bg: '#fff3e0', fg: '#e65100', def: '5:30 – 9:00' },
+        '11-2100':   { icon: 'sun',     bg: '#e3f2fd', fg: '#1565c0', def: '11:00 – 9:00' }
+      };
+    %>
+    <form method="POST" action="/manager/shift-timing">
+      <% shifts.forEach(function(s) { var look = LOOK[s.code]; %>
+        <div class="stm-card">
+          <div class="stm-head">
+            <span class="stm-icon" style="background:<%= look.bg %>; color:<%= look.fg %>;"><i data-lucide="<%= look.icon %>" class="ico"></i></span>
+            <span class="stm-name"><%= s.name %></span>
+            <% if (s.isDefault) { %>
+              <span class="stm-default">Default</span>
+            <% } else { %>
+              <span class="stm-custom">Custom</span>
+              <span class="stm-default">(default <%= look.def %>)</span>
+            <% } %>
+          </div>
+          <div class="stm-times">
+            <label>Start
+              <input type="time" name="times[<%= s.code %>][start]" value="<%= s.start %>" step="900" required>
+            </label>
+            <label>End
+              <input type="time" name="times[<%= s.code %>][end]" value="<%= s.end %>" step="900" required>
+            </label>
+          </div>
+        </div>
+      <% }); %>
+
+      <div class="stm-info">
+        New times apply to <strong>new</strong> availability, shift requests, roster assignments and temporary staff at your store.
+        Shifts that are already booked or approved keep their original times.
+      </div>
+
+      <div class="stm-actions">
+        <button type="submit" class="stm-save">Save shift times</button>
+      </div>
+    </form>
+
+    <form method="POST" action="/manager/shift-timing/reset" style="margin-top:0.75rem;"
+          onsubmit="return confirm('Reset all shift times to the defaults (11:00–5:30, 5:30–9:00, 11:00–9:00)?')">
+      <button type="submit" class="stm-reset">Reset to defaults</button>
+    </form>
+  <% } %>
+
+<%- include('../partials/footer') %>

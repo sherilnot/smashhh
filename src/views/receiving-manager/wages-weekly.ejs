@@ -28,7 +28,7 @@
     <div style="display: flex; flex-direction: column; gap: 0.6rem;">
       <% storeNames.forEach(function(storeName) { %>
         <% var emps = byStore[storeName]; %>
-        <details open style="background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;">
+        <details style="background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;">
           <summary style="padding: 0.7rem 1rem; font-weight: 700; font-size: 0.9rem; cursor: pointer; background: linear-gradient(135deg, #fef3e2, #fdefd8); color: var(--bun-dark);">
             🏪 <%= storeName %>
             <span style="margin-left: auto; font-size: 0.7rem; color: var(--muted);"><%= emps.length %> emp</span>

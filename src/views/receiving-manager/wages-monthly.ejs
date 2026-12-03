@@ -29,7 +29,7 @@
       <% storeNames.forEach(function(storeName) { %>
         <% var emps = byStore[storeName]; %>
         <% var storeTotal = emps.reduce(function(s, e) { return s + e.pay; }, 0); %>
-        <details open style="background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;">
+        <details style="background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;">
           <summary style="padding: 0.7rem 1rem; font-weight: 700; font-size: 0.9rem; cursor: pointer; background: linear-gradient(135deg, #fef3e2, #fdefd8); color: var(--bun-dark); display: flex; align-items: center;">
             🏪 <%= storeName %>
             <span style="margin-left: auto; font-size: 0.8rem; font-weight: 800; color: var(--green);">$<%= storeTotal.toFixed(0) %></span>

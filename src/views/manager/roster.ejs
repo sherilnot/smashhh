@@ -49,7 +49,7 @@
       </a>
     <% } %>
 
-    <!-- ═══ Availability by Day (days with requests start open) ═══ -->
+    <!-- ═══ Availability by Day (all days start collapsed) ═══ -->
     <% var avail = (typeof availabilityByDay !== 'undefined') ? availabilityByDay : []; %>
     <% if (avail.length > 0) { %>
       <%
@@ -109,10 +109,10 @@
                 <% } else { %>
                   <span class="av-head-none">No requests</span>
                 <% } %>
-                <span id="dayArrow-<%= dIdx %>" class="av-arrow" style="<%= day.total > 0 ? 'transform:rotate(180deg);' : '' %>">▾</span>
+                <span id="dayArrow-<%= dIdx %>" class="av-arrow">▾</span>
               </div>
 
-              <div id="dayPanel-<%= dIdx %>" class="av-list" style="display:<%= day.total > 0 ? 'block' : 'none' %>;">
+              <div id="dayPanel-<%= dIdx %>" class="av-list" style="display:none;">
                 <% if (day.people.length === 0) { %>
                   <div class="av-row" style="color:var(--muted); font-size:0.8rem;">No availability for this day.</div>
                 <% } %>

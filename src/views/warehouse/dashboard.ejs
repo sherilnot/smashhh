@@ -11,7 +11,7 @@
     <div style="display: flex; flex-direction: column; gap: 0.75rem;">
       <% storeNames.forEach(function(storeName) { %>
         <% var storeChecklists = stores[storeName]; %>
-        <details open style="background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;">
+        <details style="background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; overflow: hidden;">
           <summary style="padding: 0.85rem 1rem; font-weight: 700; font-size: 1rem; cursor: pointer; display: flex; align-items: center; gap: 0.5rem; background: linear-gradient(135deg, #fef3e2, #fdefd8); color: var(--bun-dark);">
             <span style="font-size: 1.1rem;">🏪</span>
             <%= storeName %>

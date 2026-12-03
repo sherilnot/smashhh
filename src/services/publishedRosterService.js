@@ -52,7 +52,15 @@ async function publishRoster(managerId, storeId, weekStart, weekEnd, rosterData)
  * @param {string} weekStart - YYYY-MM-DD (optional, defaults to next week)
  * @returns {Promise<{ success: boolean, roster?: object, error?: string }>}
  */
-async function getEmployeePublishedRoster(employeeId, weekStart) {
+/**
+ * The roster an employee can see: only this week's or next week's published
+ * roster for their store (older rosters are never shown).
+ * @param {string} employeeId
+ * @param {'current'|'next'|null} which - week to show; when not given (or not
+ *   published) shows this week, otherwise next week
+ * @returns {Promise<{ success, roster?, weeks?: { current: boolean, next: boolean }, week?: string, error? }>}
+ */
+async function getEmployeePublishedRoster(employeeId, which) {
   try {
     // Find employee's store
     const storeRes = await pool.query(
@@ -68,59 +76,34 @@ async function getEmployeePublishedRoster(employeeId, weekStart) {
     const storeId = storeRes.rows[0].store_id;
     const storeName = storeRes.rows[0].store_name;
 
-    // If no weekStart provided, try current week then next week
-    let roster = null;
-    if (weekStart) {
-      const res = await pool.query(
-        `SELECT * FROM published_rosters WHERE store_id = $1 AND week_start = $2`,
-        [storeId, weekStart]
-      );
-      roster = res.rows[0] || null;
-    } else {
-      // Try next week first, then current week
-      const now = new Date();
-      const day = now.getDay();
-      
-      // Current week's Monday
-      const diffToCurrent = day === 0 ? -6 : 1 - day;
-      const currentMonday = new Date(now);
-      currentMonday.setDate(now.getDate() + diffToCurrent);
-      currentMonday.setHours(0, 0, 0, 0);
-      
-      // Next week's Monday
-      const nextMonday = new Date(currentMonday);
-      nextMonday.setDate(currentMonday.getDate() + 7);
+    // This week's and next week's Monday (weeks run Monday to Sunday)
+    const now = new Date();
+    const day = now.getDay();
+    const currentMonday = new Date(now);
+    currentMonday.setDate(now.getDate() + (day === 0 ? -6 : 1 - day));
+    currentMonday.setHours(0, 0, 0, 0);
+    const nextMonday = new Date(currentMonday);
+    nextMonday.setDate(currentMonday.getDate() + 7);
+    const formatDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-      const formatDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const res = await pool.query(
+      `SELECT *, to_char(week_start, 'YYYY-MM-DD') AS week_key
+       FROM published_rosters
+       WHERE store_id = $1 AND week_start IN ($2, $3)`,
+      [storeId, formatDate(currentMonday), formatDate(nextMonday)]
+    );
+    const byWeek = {
+      current: res.rows.find(r => r.week_key === formatDate(currentMonday)) || null,
+      next: res.rows.find(r => r.week_key === formatDate(nextMonday)) || null
+    };
+    const weeks = { current: !!byWeek.current, next: !!byWeek.next };
 
-      // Try next week
-      let res = await pool.query(
-        `SELECT * FROM published_rosters WHERE store_id = $1 AND week_start = $2`,
-        [storeId, formatDate(nextMonday)]
-      );
-      roster = res.rows[0] || null;
-
-      // If none, try current week
-      if (!roster) {
-        res = await pool.query(
-          `SELECT * FROM published_rosters WHERE store_id = $1 AND week_start = $2`,
-          [storeId, formatDate(currentMonday)]
-        );
-        roster = res.rows[0] || null;
-      }
-
-      // If still none, get most recent
-      if (!roster) {
-        res = await pool.query(
-          `SELECT * FROM published_rosters WHERE store_id = $1 ORDER BY week_start DESC LIMIT 1`,
-          [storeId]
-        );
-        roster = res.rows[0] || null;
-      }
-    }
+    let week = which === 'next' || which === 'current' ? which : 'current';
+    if (!byWeek[week]) week = week === 'current' ? 'next' : 'current';
+    const roster = byWeek[week];
 
     if (!roster) {
-      return { success: false, error: 'No roster has been published yet' };
+      return { success: false, weeks, error: 'No roster has been published for this week or next week yet' };
     }
 
     // Get employee's name to highlight their row
@@ -134,6 +117,8 @@ async function getEmployeePublishedRoster(employeeId, weekStart) {
 
     return {
       success: true,
+      weeks,
+      week,
       roster: {
         ...roster,
         roster_data: typeof roster.roster_data === 'string' ? JSON.parse(roster.roster_data) : roster.roster_data,

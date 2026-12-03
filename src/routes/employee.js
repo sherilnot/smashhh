@@ -452,12 +452,14 @@ router.post('/book-shift', notifyOnSuccess('shifts:changed', ['store_manager'], 
 router.get('/my-roster', async (req, res) => {
   try {
     const { getEmployeePublishedRoster } = require('../services/publishedRosterService');
-    const weekStart = req.query.date || null;
-    const result = await getEmployeePublishedRoster(req.user.userId, weekStart);
+    // Only this week or next week can be viewed (?week=current|next)
+    const result = await getEmployeePublishedRoster(req.user.userId, req.query.week || null);
 
     res.render('employee/my-roster', {
       user: req.user,
       roster: result.success ? result.roster : null,
+      weeks: result.weeks || { current: false, next: false },
+      week: result.week || null,
       error: result.success ? null : result.error
     });
   } catch (e) {
@@ -465,6 +467,8 @@ router.get('/my-roster', async (req, res) => {
     res.render('employee/my-roster', {
       user: req.user,
       roster: null,
+      weeks: { current: false, next: false },
+      week: null,
       error: 'Failed to load roster'
     });
   }

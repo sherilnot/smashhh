@@ -2,6 +2,30 @@
 
   <h1>My Roster</h1>
 
+  <%
+    /* This week / Next week switch: only those two weeks can be viewed */
+    var wk = (typeof weeks !== 'undefined' && weeks) ? weeks : { current: false, next: false };
+    var selectedWeek = (typeof week !== 'undefined' && week) ? week : null;
+  %>
+  <style>
+    .roster-weeks { display:flex; gap:0.35rem; padding:0.25rem; margin-bottom:1rem; background:var(--warm-white);
+                    border:1px solid var(--border); border-radius:12px; }
+    .roster-weeks a, .roster-weeks span { flex:1; display:flex; flex-direction:column; justify-content:center; text-align:center; padding:0.55rem 0.5rem; border-radius:9px;
+                    font-size:0.88rem; font-weight:700; text-decoration:none; color:var(--text-secondary); }
+    .roster-weeks a.active { background:linear-gradient(135deg, var(--ketchup), var(--ketchup-dark)); color:#fff; }
+    .roster-weeks span { color:var(--muted); font-weight:500; opacity:0.7; }
+    .roster-weeks small { display:block; font-size:0.68rem; font-weight:500; opacity:0.85; }
+  </style>
+  <div class="roster-weeks">
+    <% [['current', 'This week'], ['next', 'Next week']].forEach(function(w) { %>
+      <% if (wk[w[0]]) { %>
+        <a href="/employee/my-roster?week=<%= w[0] %>" class="<%= selectedWeek === w[0] ? 'active' : '' %>"><%= w[1] %></a>
+      <% } else { %>
+        <span><%= w[1] %><small>Not published yet</small></span>
+      <% } %>
+    <% }); %>
+  </div>
+
   <% if (error) { %>
     <div style="text-align: center; padding: 3rem 1rem;">
       <div style="font-size: 3rem; margin-bottom: 1rem;">📋</div>
@@ -44,7 +68,7 @@
       <div style="background: linear-gradient(135deg, #1a1a1a, #2a1507); border-radius: 16px; padding: 1.25rem; margin-bottom: 1.5rem; color: white;">
         <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 1rem;">
           <span style="font-size: 1.3rem;">🍔</span>
-          <h2 style="margin: 0; font-size: 1.1rem; color: #f4a300;">Your Shifts This Week</h2>
+          <h2 style="margin: 0; font-size: 1.1rem; color: #f4a300;">Your Shifts <%= selectedWeek === 'next' ? 'Next Week' : 'This Week' %></h2>
         </div>
         
         <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0.75rem;">
@@ -71,7 +95,7 @@
       </div>
     <% } else { %>
       <div style="background: linear-gradient(135deg, #fff3cd, #ffeaa7); border-radius: 12px; padding: 1.25rem; margin-bottom: 1.5rem; text-align: center;">
-        <p style="margin: 0; color: #856404; font-weight: 600;">No shifts assigned to you this week</p>
+        <p style="margin: 0; color: #856404; font-weight: 600;">No shifts assigned to you <%= selectedWeek === 'next' ? 'next week' : 'this week' %></p>
         <p style="margin: 0.5rem 0 0; color: #856404; font-size: 0.85rem;">Check with your manager or book shifts from Available Shifts.</p>
       </div>
     <% } %>

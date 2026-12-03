@@ -25,47 +25,81 @@
     </p>
     
     <form method="POST" action="/manager/temporary-assignments/create" style="display: flex; flex-direction: column; gap: 1rem;">
-      <!-- Employee Selection -->
+      <!-- Employee Selection: stores start collapsed; open one to pick a person -->
       <div>
         <label style="display: block; font-weight: 600; margin-bottom: 0.4rem; font-size: 0.9rem; color: var(--text-secondary);">
           1. Select Employee from Another Store
         </label>
-        <select name="employeeId" id="employeeSelect" required style="width: 100%; padding: 0.7rem; border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem; background: white;">
-          <option value="">-- Choose an employee --</option>
-          <% 
-            const employeesByStore = {};
-            employees.forEach(emp => {
-              if (!employeesByStore[emp.store_name]) {
-                employeesByStore[emp.store_name] = [];
-              }
-              employeesByStore[emp.store_name].push(emp);
-            });
-            Object.keys(employeesByStore).sort().forEach(storeName => {
-          %>
-            <optgroup label="<%= storeName %>">
-              <% employeesByStore[storeName].forEach(emp => { %>
-                <option value="<%= emp.id %>"><%= emp.first_name %> <%= emp.last_name %><% if (emp.employment_type) { %> (<%= emp.employment_type %>)<% } %></option>
-              <% }) %>
-            </optgroup>
+        <div id="tempEmpChosen" class="ta-chosen">No employee selected – open a store below</div>
+        <%
+          const employeesByStore = {};
+          employees.forEach(emp => {
+            if (!employeesByStore[emp.store_name]) employeesByStore[emp.store_name] = [];
+            employeesByStore[emp.store_name].push(emp);
+          });
+          const storeNames = Object.keys(employeesByStore).sort();
+        %>
+        <% if (storeNames.length === 0) { %>
+          <div class="empty">No employees from other stores available.</div>
+        <% } %>
+        <div class="ta-stores">
+          <% storeNames.forEach((storeName, storeIdx) => { %>
+            <details class="ta-store">
+              <summary>
+                <span class="ta-store-name"><%= storeName %></span>
+                <span class="ta-store-count"><%= employeesByStore[storeName].length %> staff</span>
+                <span class="ta-store-arrow">▸</span>
+              </summary>
+              <div class="ta-emps">
+                <% employeesByStore[storeName].forEach((emp, empIdx) => { %>
+                  <label class="ta-emp">
+                    <input type="radio" name="employeeId" value="<%= emp.id %>"
+                           data-label="<%= emp.first_name %> <%= emp.last_name %> · <%= storeName %>"
+                           <%= storeIdx === 0 && empIdx === 0 ? 'required' : '' %>>
+                    <span class="ta-emp-name"><%= emp.first_name %> <%= emp.last_name %></span>
+                    <% if (emp.employment_type) { %><span class="ta-emp-type"><%= emp.employment_type %></span><% } %>
+                  </label>
+                <% }) %>
+              </div>
+            </details>
           <% }) %>
-        </select>
+        </div>
       </div>
 
-      <!-- Shift Selection -->
+      <!-- Shift Selection: a standard shift, or a custom start and end time -->
       <div>
         <label style="display: block; font-weight: 600; margin-bottom: 0.4rem; font-size: 0.9rem; color: var(--text-secondary);">
           2. Select Shift at YOUR Store
         </label>
-        <select name="shiftId" id="shiftSelect" required style="width: 100%; padding: 0.7rem; border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem; background: white;">
-          <option value="">-- Choose a shift --</option>
-          <% shifts.forEach(shift => { %>
-            <option value="<%= shift.id %>">
-              <%= new Date(shift.start_time).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) %> – 
-              <%= new Date(shift.end_time).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) %>
-              (<%= shift.capacity - shift.current_bookings %> spots available)
-            </option>
-          <% }) %>
-        </select>
+        <div class="ta-mode">
+          <label><input type="radio" name="shiftMode" value="standard" checked> Standard shift</label>
+          <label><input type="radio" name="shiftMode" value="custom"> Custom time</label>
+        </div>
+
+        <div id="tempShiftStandard">
+          <select name="shiftId" id="shiftSelect" style="width: 100%; padding: 0.7rem; border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem; background: white;">
+            <option value="">-- Choose a shift --</option>
+            <% shifts.forEach(shift => { %>
+              <option value="<%= shift.id %>">
+                <%= new Date(shift.start_time).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) %> –
+                <%= new Date(shift.end_time).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) %>
+                (<%= shift.capacity - shift.current_bookings %> spots available)
+              </option>
+            <% }) %>
+          </select>
+        </div>
+
+        <div id="tempShiftCustom" class="ta-custom" hidden>
+          <label>Day
+            <input type="date" name="customDate" min="<%= customDayMin %>" max="<%= customDayMax %>">
+          </label>
+          <label>Start
+            <input type="time" name="customStart" step="900">
+          </label>
+          <label>End
+            <input type="time" name="customEnd" step="900">
+          </label>
+        </div>
       </div>
 
       <!-- Notes -->
@@ -181,5 +215,60 @@
       </div>
     <% } %>
   </div>
+
+
+  <style>
+    .ta-chosen { font-size: 0.85rem; padding: 0.55rem 0.75rem; margin-bottom: 0.5rem; border-radius: 8px;
+                 background: var(--cream); border: 1px dashed var(--border-strong); color: var(--muted); }
+    .ta-chosen.picked { border-style: solid; border-color: #2e7d32; background: #e8f5e9; color: #1b5e20; font-weight: 600; }
+    .ta-stores { display: flex; flex-direction: column; gap: 0.4rem; }
+    .ta-store { border: 1px solid var(--border); border-radius: 10px; background: white; overflow: hidden; }
+    .ta-store summary { list-style: none; display: flex; align-items: center; gap: 0.5rem; padding: 0.7rem 0.85rem; cursor: pointer; }
+    .ta-store summary::-webkit-details-marker { display: none; }
+    .ta-store-name { font-weight: 700; color: var(--bun-dark); flex: 1; }
+    .ta-store-count { font-size: 0.75rem; color: var(--muted); }
+    .ta-store-arrow { color: var(--muted); transition: transform 0.2s; }
+    .ta-store[open] .ta-store-arrow { transform: rotate(90deg); }
+    .ta-emps { border-top: 1px solid var(--border); }
+    .ta-emp { display: flex; align-items: center; gap: 0.6rem; padding: 0.6rem 0.85rem; cursor: pointer; }
+    .ta-emp + .ta-emp { border-top: 1px solid #f2ede6; }
+    .ta-emp input { width: 18px; height: 18px; accent-color: #2e7d32; }
+    .ta-emp-name { flex: 1; font-size: 0.9rem; }
+    .ta-emp-type { font-size: 0.72rem; color: var(--muted); text-transform: capitalize; }
+    .ta-mode { display: flex; gap: 1rem; margin-bottom: 0.5rem; font-size: 0.9rem; }
+    .ta-mode label { display: flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+    .ta-custom { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem; }
+    .ta-custom[hidden] { display: none; }
+    .ta-custom label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; color: var(--muted); }
+    .ta-custom input { width: 100%; padding: 0.6rem; border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem; background: white; }
+    @media (max-width: 480px) { .ta-custom { grid-template-columns: 1fr 1fr; } .ta-custom label:first-child { grid-column: 1 / -1; } }
+  </style>
+  <script>
+    (function() {
+      // Show who's selected (the store sections can be collapsed again)
+      var chosen = document.getElementById('tempEmpChosen');
+      document.querySelectorAll('input[name="employeeId"]').forEach(function(r) {
+        r.addEventListener('change', function() {
+          chosen.textContent = 'Selected: ' + r.dataset.label;
+          chosen.classList.add('picked');
+        });
+      });
+
+      // Standard shift vs custom time: only the chosen one is required
+      var standard = document.getElementById('tempShiftStandard');
+      var custom = document.getElementById('tempShiftCustom');
+      var select = document.getElementById('shiftSelect');
+      var customInputs = custom.querySelectorAll('input');
+      function applyMode() {
+        var isCustom = document.querySelector('input[name="shiftMode"]:checked').value === 'custom';
+        standard.hidden = isCustom;
+        custom.hidden = !isCustom;
+        select.required = !isCustom;
+        customInputs.forEach(function(i) { i.required = isCustom; });
+      }
+      document.querySelectorAll('input[name="shiftMode"]').forEach(function(r) { r.addEventListener('change', applyMode); });
+      applyMode();
+    })();
+  </script>
 
 <%- include('../partials/footer') %>

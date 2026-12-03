@@ -160,13 +160,20 @@ const SHIFT_MAP = {
  * for a day (YYYY-MM-DD) + shift type code, creating it if needed.
  * @returns {Promise<string|null>} shift id, or null for an unknown shift type
  */
-async function findOrCreateStoreShift(storeId, day, shiftType) {
-  const st = SHIFT_MAP[shiftType];
-  if (!st || !/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return null;
+async function findOrCreateStoreShift(storeId, day, shiftType, customStart, customEnd) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day || '')) return null;
+  let st = SHIFT_MAP[shiftType];
+  if (shiftType === 'custom') {
+    const times = [customStart, customEnd].map(t => /^([01]\d|2[0-3]):([0-5]\d)$/.exec(t || ''));
+    if (!times[0] || !times[1]) return null;
+    st = { startH: +times[0][1], startM: +times[0][2], endH: +times[1][1], endM: +times[1][2] };
+  }
+  if (!st) return null;
 
   const [y, m, d2] = day.split('-').map(Number);
   const startTime = new Date(y, m - 1, d2, st.startH, st.startM, 0);
   const endTime = new Date(y, m - 1, d2, st.endH, st.endM, 0);
+  if (endTime <= startTime) return null;
 
   const existingShift = await pool.query(
     `SELECT id FROM shifts WHERE store_id = $1 AND start_time = $2 AND end_time = $3`,
@@ -2129,12 +2136,15 @@ router.get('/temporary-assignments', async (req, res) => {
     }
     shifts.sort((a, b) => a.start_time - b.start_time || a.end_time - b.end_time);
 
+    const lastDay = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 13);
     res.render('manager/temporary-assignments', {
       user: req.user,
       incoming,
       outgoing,
       employees,
       shifts,
+      customDayMin: toYmd(now),
+      customDayMax: toYmd(lastDay),
       error: req.query.error || null,
       success: req.query.success || null
     });
@@ -2212,16 +2222,31 @@ async function temporaryAssignmentInfo({ assignmentId, employeeId, shiftId }) {
 
 router.post('/temporary-assignments/create', async (req, res) => {
   try {
-    const { employeeId, notes } = req.body;
+    const { employeeId, notes, shiftMode, customDate, customStart, customEnd } = req.body;
     let { shiftId } = req.body;
+    const fail = (msg) => res.redirect('/manager/temporary-assignments?error=' + encodeURIComponent(msg));
 
-    if (!employeeId || !shiftId) {
-      return res.redirect('/manager/temporary-assignments?error=' + encodeURIComponent('Employee and shift are required'));
+    // Custom time: a day in the next 14 days with a start and end time
+    if (shiftMode === 'custom') {
+      if (!customDate || !customStart || !customEnd) return fail('Choose a day, start time and end time for the custom shift');
+      if (customEnd <= customStart) return fail('The custom shift must end after it starts');
+      const [cy, cm, cd] = customDate.split('-').map(Number);
+      const [sh, sm] = customStart.split(':').map(Number);
+      const start = new Date(cy, cm - 1, cd, sh, sm, 0);
+      const latest = new Date(); latest.setDate(latest.getDate() + 14);
+      if (!(start > new Date())) return fail('The custom shift must start in the future');
+      if (start > latest) return fail('Custom shifts can be at most 14 days ahead');
+      shiftId = `${customDate}|custom|${customStart}|${customEnd}`;
     }
 
-    // Slots are sent as "YYYY-MM-DD|shiftType"; resolve to a shift row at the manager's store
+    if (!employeeId || !shiftId) {
+      return fail('Choose an employee and a shift');
+    }
+
+    // Slots are sent as "YYYY-MM-DD|shiftType" (or "YYYY-MM-DD|custom|HH:MM|HH:MM");
+    // resolve to a shift row at the manager's store
     if (shiftId.includes('|')) {
-      const [day, shiftType] = shiftId.split('|');
+      const [day, shiftType, slotStart, slotEnd] = shiftId.split('|');
       const storeRes = await pool.query(
         `SELECT store_id FROM store_manager_assignments WHERE manager_id = $1 LIMIT 1`,
         [req.user.userId]
@@ -2229,7 +2254,7 @@ router.post('/temporary-assignments/create', async (req, res) => {
       if (storeRes.rows.length === 0) {
         return res.redirect('/manager/temporary-assignments?error=' + encodeURIComponent('Manager has no store assignment'));
       }
-      shiftId = await findOrCreateStoreShift(storeRes.rows[0].store_id, day, shiftType);
+      shiftId = await findOrCreateStoreShift(storeRes.rows[0].store_id, day, shiftType, slotStart, slotEnd);
       if (!shiftId) {
         return res.redirect('/manager/temporary-assignments?error=' + encodeURIComponent('Invalid shift'));
       }

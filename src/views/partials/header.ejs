@@ -16,6 +16,7 @@
       { key: 'cash',      href: '/manager/cash',             icon: 'banknote',         label: 'Cash Report' },
       { key: 'maintenance', href: '/manager/maintenance',    icon: 'wrench',           label: 'Maintenance' },
       { key: 'expenses',  href: '/manager/expenses',         icon: 'receipt-text',     label: 'Shop Expenses' },
+      { key: 'investor-reports', href: '/manager/investor-reports', icon: 'chart-line', label: 'Investor Reports' },
       { key: 'roster',    href: '/manager/roster',           icon: 'users',            label: 'Weekly Roster' },
       { key: 'shift-timing', href: '/manager/shift-timing',  icon: 'clock',            label: 'Shift Timing' },
       { key: 'timesheet', href: '/manager/timesheet',        icon: 'clock',            label: 'Timesheet' },
@@ -42,10 +43,13 @@
       { key: 'invoices',  href: '/operation-manager/invoices',  icon: 'package-check',    label: 'Invoices' },
       { key: 'cash',      href: '/operation-manager/cash',      icon: 'banknote',         label: 'Cash Reports' },
       { key: 'maintenance', href: '/operation-manager/maintenance', icon: 'wrench',        label: 'Maintenance' }
+    ],
+    investor: [
+      { key: 'dashboard', href: '/investor/dashboard', icon: 'chart-line', label: 'My Shop' }
     ]
   };
   var items = menus[navRole] || [];
-  var roleLabel = { employee: 'Crew', store_manager: 'Manager', warehouse_manager: 'Warehouse', receiving_manager: 'Payroll', operation_manager: 'Operations' }[navRole] || '';
+  var roleLabel = { employee: 'Crew', store_manager: 'Manager', warehouse_manager: 'Warehouse', receiving_manager: 'Payroll', operation_manager: 'Operations', investor: 'Investor' }[navRole] || '';
 %>
 <!DOCTYPE html>
 <html lang="en">

@@ -1,0 +1,240 @@
+<%- include('../partials/header', { title: 'Investor Reports', role: 'store_manager', active: 'investor-reports', live: 'investor:updated' }) %>
+
+  <%
+    var e = editing;
+    var curSource = e ? e.source : 'eftpos';
+    var curPeriod = e ? e.periodType : 'day';
+    var curDate = e ? e.start : today;
+    var sourceOf = function(key) { return sources.find(function(s) { return s.key === key; }) || sources[0]; };
+    var kind = { day: 'Daily', week: 'Weekly', month: 'Monthly' };
+    var money = function(n) { return '$' + Number(n || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  %>
+
+  <style>
+    .ir-box { background:var(--warm-white); border:1px solid var(--border); border-radius:12px; padding:0.85rem 1rem; }
+    .ir-lbl { font-weight:600; font-size:0.8rem; color:var(--muted); text-transform:uppercase; letter-spacing:0.5px;
+              display:block; margin-bottom:0.45rem; }
+    .ir-seg { display:grid; grid-template-columns:repeat(3, 1fr); gap:0.4rem; }
+    .ir-seg label { position:relative; }
+    .ir-seg input { position:absolute; opacity:0; pointer-events:none; }
+    .ir-seg span { display:flex; align-items:center; justify-content:center; gap:0.3rem; padding:0.6rem 0.25rem;
+                   border:1.5px solid var(--border); border-radius:10px; background:var(--cream); font-size:0.85rem;
+                   font-weight:700; color:var(--text-secondary); cursor:pointer; text-align:center; }
+    .ir-seg span .ico { width:16px; height:16px; margin:0; }
+    .ir-seg input:checked + span { border-color:var(--ketchup); background:#fff0ef; color:var(--ketchup-dark); }
+    .ir-seg input:focus-visible + span { outline:2px solid var(--ketchup); outline-offset:1px; }
+    .ir-input { width:100%; padding:0.6rem; border:1px solid var(--border); border-radius:8px; font-size:1rem;
+                background:var(--cream); font-family:inherit; box-sizing:border-box; }
+    .ir-hint { font-size:0.78rem; color:var(--muted); margin-top:0.35rem; min-height:1em; }
+    .ir-amount { display:flex; align-items:center; gap:0.35rem; }
+    .ir-amount span { font-size:1.6rem; font-weight:700; color:var(--muted); }
+    .ir-amount input { flex:1; min-width:0; padding:0.55rem 0.6rem; border:1px solid var(--border); border-radius:8px;
+                       font-size:1.6rem; font-weight:700; background:var(--cream); font-variant-numeric:tabular-nums; }
+    .ir-file-btn { display:inline-flex; align-items:center; gap:0.3rem; padding:0.55rem 0.9rem; font-size:0.88rem; font-weight:600;
+                   background:var(--cream); color:var(--ink); border:1px solid var(--border); border-radius:8px; cursor:pointer; }
+    .ir-file-btn .ico { width:16px; height:16px; margin:0; }
+    .ir-current { display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; font-size:0.85rem; margin-bottom:0.5rem; }
+    .ir-current a { color:var(--ink); font-weight:600; }
+    .ir-linkbtn { background:none; border:none; color:#c62828; font-weight:600; font-size:0.8rem; cursor:pointer; padding:0; }
+    .ir-submit { width:100%; padding:0.95rem; font-size:1rem; font-weight:700; color:#fff; border:none; border-radius:12px;
+                 cursor:pointer; background:linear-gradient(135deg, var(--ketchup), var(--ketchup-dark));
+                 box-shadow:0 4px 16px rgba(230,57,70,0.3); }
+    .ir-editing { display:flex; justify-content:space-between; align-items:center; gap:0.5rem; padding:0.6rem 0.85rem;
+                  background:#fff7e6; border:1px solid #f4d28a; border-radius:10px; font-size:0.88rem; font-weight:600; }
+    .ir-editing a { color:var(--ink); font-size:0.82rem; }
+
+    .ir-h2 { font-size:1rem; margin:1.75rem 0 0.6rem; color:var(--ink); }
+    .ir-months { display:flex; flex-direction:column; gap:0.5rem; }
+    .ir-month { background:var(--warm-white); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+    .ir-month > summary { list-style:none; cursor:pointer; padding:0.75rem 0.9rem; display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; }
+    .ir-month > summary::-webkit-details-marker { display:none; }
+    .ir-month-name { font-weight:700; flex:1; min-width:7rem; }
+    .ir-month-tot { display:flex; gap:0.6rem; flex-wrap:wrap; font-size:0.74rem; color:var(--muted); }
+    .ir-month-tot b { color:var(--ink); font-variant-numeric:tabular-nums; }
+    .ir-arrow { width:18px; height:18px; margin:0; color:var(--muted); transition:transform 0.2s; flex-shrink:0; }
+    .ir-month[open] > summary .ir-arrow { transform:rotate(90deg); }
+    .ir-rows { padding:0 0.6rem 0.6rem; display:flex; flex-direction:column; gap:0.35rem; }
+    .ir-row { display:flex; align-items:center; gap:0.6rem; padding:0.55rem 0.6rem; background:#fff; border:1px solid #f0ebe3; border-radius:10px; }
+    .ir-row-icon { width:2rem; height:2rem; border-radius:50%; background:var(--cream); display:flex; align-items:center;
+                   justify-content:center; flex-shrink:0; color:var(--bun-dark); }
+    .ir-row-icon .ico { width:16px; height:16px; margin:0; }
+    .ir-row-main { flex:1; min-width:0; }
+    .ir-row-title { font-weight:700; font-size:0.88rem; }
+    .ir-row-meta { font-size:0.74rem; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ir-row-amt { font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; font-size:0.9rem; }
+    .ir-row-actions { display:flex; gap:0.1rem; }
+    .ir-icon-btn { background:none; border:none; color:var(--muted); padding:0.35rem; cursor:pointer; line-height:0; display:inline-flex; }
+    .ir-icon-btn .ico { width:17px; height:17px; margin:0; }
+  </style>
+
+  <h1>Investor Reports</h1>
+  <p style="font-size:0.85rem; color:var(--muted); margin:-0.4rem 0 1rem;">
+    EFTPOS, Uber and DoorDash totals for <%= storeName || 'your shop' %>. Your investor sees them straight away,
+    together with your cash reports and shop expenses. Enter each total once – for a day, a week or a month.
+  </p>
+
+  <% if (error) { %><div class="error"><%= error %></div><% } %>
+  <% if (success === 'saved') { %><div class="msg">Saved – your investor can see it now</div><% } %>
+  <% if (success === 'updated') { %><div class="msg">Changes saved</div><% } %>
+  <% if (success === 'deleted') { %><div class="msg">Entry deleted</div><% } %>
+  <% if (success === 'file-removed') { %><div class="msg">Attachment removed</div><% } %>
+
+  <form method="POST" action="/manager/investor-reports/save" enctype="multipart/form-data" data-upload id="irForm">
+    <div style="display:flex; flex-direction:column; gap:0.75rem;">
+      <% if (e) { %>
+        <input type="hidden" name="id" value="<%= e.id %>">
+        <div class="ir-editing">
+          <span>Editing <%= e.sourceLabel %> · <%= e.label %></span>
+          <a href="/manager/investor-reports">Cancel</a>
+        </div>
+      <% } %>
+
+      <div class="ir-box">
+        <span class="ir-lbl">Report</span>
+        <div class="ir-seg">
+          <% sources.forEach(function(s) { %>
+            <label>
+              <input type="radio" name="source" value="<%= s.key %>" <%= curSource === s.key ? 'checked' : '' %>>
+              <span><i data-lucide="<%= s.icon %>" class="ico"></i><%= s.label %></span>
+            </label>
+          <% }); %>
+        </div>
+      </div>
+
+      <div class="ir-box">
+        <span class="ir-lbl">Total for</span>
+        <div class="ir-seg" style="margin-bottom:0.6rem;">
+          <% periodTypes.forEach(function(p) { %>
+            <label>
+              <input type="radio" name="periodType" value="<%= p.key %>" <%= curPeriod === p.key ? 'checked' : '' %> onchange="irPeriodChanged()">
+              <span>
+                <%= p.key === 'day' ? 'A day' : p.key === 'week' ? 'A week' : 'A month' %>
+              </span>
+            </label>
+          <% }); %>
+        </div>
+        <input type="date" id="irDate" name="date" class="ir-input" value="<%= curDate %>" max="<%= today %>" oninput="irHint()">
+        <input type="month" id="irMonth" name="date" class="ir-input" value="<%= curDate.slice(0, 7) %>" max="<%= today.slice(0, 7) %>" oninput="irHint()" style="display:none;" disabled>
+        <div class="ir-hint" id="irHint"></div>
+      </div>
+
+      <div class="ir-box">
+        <label class="ir-lbl" for="irAmount">Total amount</label>
+        <div class="ir-amount">
+          <span>$</span>
+          <input id="irAmount" type="number" name="amount" step="0.01" min="0" inputmode="decimal" required placeholder="0.00"
+                 value="<%= e ? e.amount.toFixed(2) : '' %>">
+        </div>
+      </div>
+
+      <div class="ir-box">
+        <label class="ir-lbl" for="irNotes">Note <span style="text-transform:none; letter-spacing:0; font-weight:500;">(optional)</span></label>
+        <input id="irNotes" name="notes" class="ir-input" maxlength="500" placeholder="e.g. includes catering order" value="<%= e && e.notes ? e.notes : '' %>">
+      </div>
+
+      <div class="ir-box">
+        <span class="ir-lbl">Attach report <span style="text-transform:none; letter-spacing:0; font-weight:500;">(photo or PDF, optional)</span></span>
+        <% if (e && e.hasFile) { %>
+          <div class="ir-current">
+            <i data-lucide="paperclip" class="ico" style="width:15px; height:15px; margin:0;"></i>
+            <a href="/manager/investor-reports/<%= e.id %>/file" target="_blank" rel="noopener"><%= e.fileName || 'Attachment' %></a>
+            <button type="submit" class="ir-linkbtn" formaction="/manager/investor-reports/<%= e.id %>/remove-file" formnovalidate
+                    onclick="return confirm('Remove this attachment?')">Remove</button>
+          </div>
+        <% } %>
+        <input type="file" id="irFile" name="report" accept="image/*,application/pdf" style="display:none;" onchange="irFileChosen(this)">
+        <button type="button" class="ir-file-btn" onclick="document.getElementById('irFile').click()">
+          <i data-lucide="paperclip" class="ico"></i><%= e && e.hasFile ? 'Replace file' : 'Add photo or PDF' %>
+        </button>
+        <div class="ir-hint" id="irFileName"></div>
+      </div>
+
+      <button type="submit" class="ir-submit"><%= e ? 'Save changes' : 'Save' %></button>
+    </div>
+  </form>
+
+  <h2 class="ir-h2">Entered so far</h2>
+  <% if (months.length === 0) { %>
+    <div class="empty">Nothing entered yet.</div>
+  <% } else { %>
+    <div class="ir-months">
+      <% months.forEach(function(m) { %>
+        <details class="ir-month">
+          <summary>
+            <span class="ir-month-name"><%= m.label %></span>
+            <span class="ir-month-tot">
+              <% sources.forEach(function(s) { if (m.totals[s.key] != null) { %>
+                <span><%= s.label %> <b><%= money(m.totals[s.key]) %></b></span>
+              <% } }); %>
+            </span>
+            <i data-lucide="chevron-right" class="ir-arrow"></i>
+          </summary>
+          <div class="ir-rows">
+            <% m.entries.forEach(function(r) { var src = sourceOf(r.source); %>
+              <div class="ir-row">
+                <div class="ir-row-icon"><i data-lucide="<%= src.icon %>" class="ico"></i></div>
+                <div class="ir-row-main">
+                  <div class="ir-row-title"><%= r.sourceLabel %> · <%= r.label %></div>
+                  <div class="ir-row-meta"><%= kind[r.periodType] %><% if (r.notes) { %> · <%= r.notes %><% } %></div>
+                </div>
+                <div class="ir-row-amt"><%= money(r.amount) %></div>
+                <div class="ir-row-actions">
+                  <% if (r.hasFile) { %>
+                    <a class="ir-icon-btn" href="/manager/investor-reports/<%= r.id %>/file" target="_blank" rel="noopener" aria-label="Open attachment"><i data-lucide="paperclip" class="ico"></i></a>
+                  <% } %>
+                  <a class="ir-icon-btn" href="/manager/investor-reports?edit=<%= r.id %>" aria-label="Edit"><i data-lucide="pencil" class="ico"></i></a>
+                  <form method="POST" action="/manager/investor-reports/<%= r.id %>/delete" style="margin:0;" onsubmit="return confirm('Delete this entry?')">
+                    <button type="submit" class="ir-icon-btn" aria-label="Delete"><i data-lucide="trash-2" class="ico"></i></button>
+                  </form>
+                </div>
+              </div>
+            <% }); %>
+          </div>
+        </details>
+      <% }); %>
+    </div>
+  <% } %>
+
+  <script>
+    (function() {
+      function pad(n) { return String(n).padStart(2, '0'); }
+      function parse(s) { var p = s.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2] || 1); }
+      function fmt(d, o) { return d.toLocaleDateString('en-AU', o); }
+      function period() { var c = document.querySelector('input[name=periodType]:checked'); return c ? c.value : 'day'; }
+
+      window.irHint = function() {
+        var hint = document.getElementById('irHint');
+        var p = period();
+        if (p === 'month') {
+          var m = document.getElementById('irMonth').value;
+          hint.textContent = m ? 'Total for all of ' + fmt(parse(m), { month: 'long', year: 'numeric' }) : '';
+          return;
+        }
+        var v = document.getElementById('irDate').value;
+        if (!v) { hint.textContent = ''; return; }
+        var d = parse(v);
+        if (p === 'day') { hint.textContent = 'Total for ' + fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }); return; }
+        var mon = new Date(d); mon.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+        var sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+        hint.textContent = 'Total for the week Mon ' + fmt(mon, { day: 'numeric', month: 'short' }) + ' – Sun ' + fmt(sun, { day: 'numeric', month: 'short' });
+      };
+
+      window.irPeriodChanged = function() {
+        var monthly = period() === 'month';
+        var date = document.getElementById('irDate'), month = document.getElementById('irMonth');
+        if (monthly && date.value) month.value = date.value.slice(0, 7);
+        if (!monthly && month.value && !date.value) date.value = month.value + '-01';
+        date.style.display = monthly ? 'none' : ''; date.disabled = monthly;
+        month.style.display = monthly ? '' : 'none'; month.disabled = !monthly;
+        irHint();
+      };
+
+      window.irFileChosen = function(input) {
+        document.getElementById('irFileName').textContent = input.files[0] ? input.files[0].name : '';
+      };
+
+      irPeriodChanged();
+    })();
+  </script>
+
+<%- include('../partials/footer') %>

@@ -13,6 +13,7 @@ const routeFiles = [
   'src/routes/manager.js',
   'src/routes/employee.js',
   'src/routes/operation-manager.js',
+  'src/routes/investor.js',
   'src/routes/receiving-manager.js',
   'src/routes/warehouse.js'
 ];

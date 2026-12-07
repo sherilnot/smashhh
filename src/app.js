@@ -16,6 +16,7 @@ const managerRoutes = require('./routes/manager');
 const warehouseRoutes = require('./routes/warehouse');
 const receivingManagerRoutes = require('./routes/receiving-manager');
 const operationManagerRoutes = require('./routes/operation-manager');
+const investorRoutes = require('./routes/investor');
 const eventRoutes = require('./routes/events');
 const notificationRoutes = require('./routes/notifications');
 
@@ -115,6 +116,7 @@ app.use('/manager', managerRoutes);
 app.use('/warehouse', warehouseRoutes);
 app.use('/receiving-manager', receivingManagerRoutes);
 app.use('/operation-manager', operationManagerRoutes);
+app.use('/investor', investorRoutes);
 
 // Public pages (linked from the App Store listing)
 const CONTACT_EMAIL = process.env.CONTACT_EMAIL || 'sheril4440@gmail.com';
@@ -140,6 +142,7 @@ app.get('/', requireAuth, (req, res) => {
   if (role === 'warehouse_manager') return res.redirect('/warehouse/dashboard');
   if (role === 'receiving_manager') return res.redirect('/receiving-manager/dashboard');
   if (role === 'operation_manager') return res.redirect('/operation-manager/dashboard');
+  if (role === 'investor') return res.redirect('/investor/dashboard');
   res.redirect('/login');
 });
 

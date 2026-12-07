@@ -67,6 +67,8 @@ function dashboardPathForRole(role) {
       return '/receiving-manager/dashboard';
     case 'operation_manager':
       return '/operation-manager/dashboard';
+    case 'investor':
+      return '/investor/dashboard';
     default:
       return LOGIN_PATH;
   }

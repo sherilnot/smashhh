@@ -19,6 +19,8 @@ const {
   getManagerExpenses,
   deleteExpense
 } = require('../services/shopExpenseService');
+const investor = require('../services/investorService');
+const investorFiles = require('../services/investorFiles');
 const { broadcast, notifyOnSuccess } = require('../services/realtimeService');
 const { notifyFromUser, notifyStaff, notifyShiftsApproved } = require('../services/staffNotifyService');
 const { sendPushNotification } = require('../services/webPushService');
@@ -1957,7 +1959,7 @@ router.post('/cash/submit', cashUpload.array('photos', 5), async (req, res) => {
 
     // Nudge payroll + operations cash lists
     broadcast('cash:submitted', {
-      roles: ['receiving_manager', 'operation_manager'],
+      roles: ['receiving_manager', 'operation_manager', 'investor'],
       data: { message: 'New cash report received' }
     });
     notifyFromUser(req.user.userId, {
@@ -2103,7 +2105,7 @@ router.get('/expenses', async (req, res) => {
 });
 
 router.post('/expenses/submit', expenseUpload.array('receipts', 5),
-  notifyOnSuccess('expense:submitted', ['receiving_manager'], 'New shop expense', req => {
+  notifyOnSuccess('expense:submitted', ['receiving_manager', 'investor'], 'New shop expense', req => {
     const amount = parseFloat(req.body.amount) || 0;
     const what = String(req.body.description || '').trim();
     return {
@@ -2121,7 +2123,7 @@ router.post('/expenses/submit', expenseUpload.array('receipts', 5),
     res.redirect('/manager/expenses?success=added');
   });
 
-router.post('/expenses/:id/delete', notifyOnSuccess('expense:updated', ['receiving_manager']), async (req, res) => {
+router.post('/expenses/:id/delete', notifyOnSuccess('expense:updated', ['receiving_manager', 'investor']), async (req, res) => {
   const result = await deleteExpense(req.user.userId, req.params.id);
   if (!result.success) {
     return res.redirect('/manager/expenses?error=' + encodeURIComponent(result.error));
@@ -2131,6 +2133,56 @@ router.post('/expenses/:id/delete', notifyOnSuccess('expense:updated', ['receivi
   });
   res.redirect('/manager/expenses?success=deleted');
 });
+
+// ─── Investor Reports (EFTPOS / Uber / DoorDash totals for the shop's investor) ─
+
+router.get('/investor-reports', async (req, res) => {
+  const result = await investor.getManagerReports(req.user.userId);
+  const editing = req.query.edit ? await investor.getManagerReport(req.user.userId, req.query.edit) : null;
+  res.render('manager/investor-reports', {
+    user: req.user,
+    sources: investor.SOURCES,
+    periodTypes: investor.PERIOD_TYPES,
+    storeName: result.storeName || '',
+    months: result.months || [],
+    today: investor.today(),
+    editing,
+    error: result.success ? (req.query.error || null) : result.error,
+    success: req.query.success || null
+  });
+});
+
+router.post('/investor-reports/save', investorFiles.uploadOne('report'),
+  notifyOnSuccess('investor:updated', ['investor', 'store_manager']),
+  async (req, res) => {
+    const back = req.body.id ? `/manager/investor-reports?edit=${encodeURIComponent(req.body.id)}&` : '/manager/investor-reports?';
+    if (req.uploadError) {
+      return res.redirect(back + 'error=' + encodeURIComponent(req.uploadError));
+    }
+    const result = await investor.saveReport(req.user.userId, req.body, req.file);
+    if (!result.success) {
+      investorFiles.removeFile(req.file && req.file.filename);
+      return res.redirect(back + 'error=' + encodeURIComponent(result.error));
+    }
+    investorFiles.removeFile(result.oldFile);
+    res.redirect('/manager/investor-reports?success=' + (result.updated ? 'updated' : 'saved'));
+  });
+
+router.post('/investor-reports/:id/delete', notifyOnSuccess('investor:updated', ['investor', 'store_manager']), async (req, res) => {
+  const result = await investor.deleteReport(req.user.userId, req.params.id);
+  if (!result.success) return res.redirect('/manager/investor-reports?error=' + encodeURIComponent(result.error));
+  investorFiles.removeFile(result.file);
+  res.redirect('/manager/investor-reports?success=deleted');
+});
+
+router.post('/investor-reports/:id/remove-file', notifyOnSuccess('investor:updated', ['investor', 'store_manager']), async (req, res) => {
+  const result = await investor.removeReportFile(req.user.userId, req.params.id);
+  if (!result.success) return res.redirect('/manager/investor-reports?error=' + encodeURIComponent(result.error));
+  investorFiles.removeFile(result.file);
+  res.redirect('/manager/investor-reports?edit=' + encodeURIComponent(req.params.id) + '&success=file-removed');
+});
+
+router.get('/investor-reports/:id/file', investorFiles.sendReportFile);
 
 // ─── Temporary Store Assignments ─────────────────────────────────────────────
 

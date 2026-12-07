@@ -15,7 +15,8 @@ const HOME_BY_ROLE = {
   store_manager: '/manager/dashboard',
   warehouse_manager: '/warehouse/dashboard',
   receiving_manager: '/receiving-manager/timesheets',
-  operation_manager: '/operation-manager/dashboard'
+  operation_manager: '/operation-manager/dashboard',
+  investor: '/investor/dashboard'
 };
 
 /**

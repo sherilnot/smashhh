@@ -1,0 +1,36 @@
+<%#
+  The sheet's lines under the daily table, for a week / month / year.
+  Locals: t (summarise() result), rates, wagesNote (optional text)
+%>
+<%
+  var slMoney = function(n) { return (n < 0 ? '−$' : '$') + Math.abs(Number(n || 0)).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  var pct = Math.round(rates.fee * 100), gstPct = Math.round(rates.gst * 100);
+%>
+<div class="st-lines">
+  <div class="st-line-group">
+    <div class="st-line"><span>Uber</span><span><%= slMoney(t.uber) %></span></div>
+    <div class="st-line sub"><span>– <%= pct %>% fees</span><span><%= slMoney(-t.uberFee) %></span></div>
+    <div class="st-line sub"><span>Uber after fees</span><span><%= slMoney(t.uberNet) %></span></div>
+    <div class="st-line"><span>DoorDash</span><span><%= slMoney(t.doordash) %></span></div>
+    <div class="st-line sub"><span>– <%= pct %>% fees</span><span><%= slMoney(-t.doordashFee) %></span></div>
+    <div class="st-line sub"><span>DoorDash after fees</span><span><%= slMoney(t.doordashNet) %></span></div>
+  </div>
+  <div class="st-line-group">
+    <div class="st-line"><span>Total income</span><span><%= slMoney(t.total) %></span></div>
+    <div class="st-line"><span>Income after <%= pct %>% fees</span><span><%= slMoney(t.incomeAfterFees) %></span></div>
+  </div>
+  <div class="st-line-group">
+    <div class="st-line"><span>Shop expenses</span><span><%= slMoney(t.expenses) %></span></div>
+    <div class="st-line"><span>Wages<% if (typeof wagesNote !== 'undefined' && wagesNote) { %> <em><%= wagesNote %></em><% } %></span><span><%= slMoney(t.wages) %></span></div>
+    <div class="st-line"><span>Uber + DoorDash fees</span><span><%= slMoney(t.fees) %></span></div>
+    <div class="st-line strong"><span>Net expenses</span><span><%= slMoney(t.netExpenses) %></span></div>
+  </div>
+  <div class="st-line-group">
+    <div class="st-line big <%= t.netIncome < 0 ? 'neg' : 'pos' %>"><span>Net income</span><span><%= slMoney(t.netIncome) %></span></div>
+  </div>
+  <div class="st-line-group">
+    <div class="st-line"><span>GST (<%= gstPct %>% of sales)</span><span><%= slMoney(t.gst) %></span></div>
+    <div class="st-line sub"><span>GST on cash sales</span><span><%= slMoney(t.gstCash) %></span></div>
+    <div class="st-line sub"><span>GST excluding cash sales</span><span><%= slMoney(t.gstExCash) %></span></div>
+  </div>
+</div>

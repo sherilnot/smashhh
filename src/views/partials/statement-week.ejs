@@ -1,0 +1,61 @@
+<%#
+  One week of the sheet: daily table, wages row, totals, the lines below it
+  and each day's expense items. Locals: w (week), rates
+%>
+<%
+  var swNum = function(n) { return n ? Number(n).toLocaleString('en-AU', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 }) : '–'; };
+  var swMoney = function(n) { return '$' + Number(n || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  var itemDays = w.days.filter(function(d) { return d.items.length; });
+  var itemCount = itemDays.reduce(function(n, d) { return n + d.items.length; }, 0);
+%>
+<div class="st-wrap">
+  <table class="st-table">
+    <thead>
+      <tr><th>Day</th><th>EFTPOS</th><th>Cash</th><th>Uber</th><th>DoorDash</th><th>Total</th><th>Expenses</th><th>GST</th></tr>
+    </thead>
+    <tbody>
+      <% w.days.forEach(function(d) { %>
+        <tr class="<%= d.future ? 'future' : '' %>">
+          <td><b><%= d.short %></b> <span><%= d.label %></span></td>
+          <td><%= swNum(d.eftpos) %></td>
+          <td><%= swNum(d.cash) %></td>
+          <td><%= swNum(d.uber) %></td>
+          <td><%= swNum(d.doordash) %></td>
+          <td class="tot"><%= swNum(d.total) %></td>
+          <td class="exp"><%= swNum(d.expenses) %></td>
+          <td><%= swNum(d.gst) %></td>
+        </tr>
+      <% }); %>
+      <tr class="wages">
+        <td><b>Wages</b></td><td></td><td></td><td></td><td></td><td></td>
+        <td class="exp"><%= w.wagesKnown ? swNum(w.wages) : 'not in' %></td><td></td>
+      </tr>
+      <tr class="total">
+        <td>Total</td>
+        <td><%= swNum(w.totals.eftpos) %></td>
+        <td><%= swNum(w.totals.cash) %></td>
+        <td><%= swNum(w.totals.uber) %></td>
+        <td><%= swNum(w.totals.doordash) %></td>
+        <td><%= swNum(w.totals.total) %></td>
+        <td><%= swNum(w.totals.expenses + w.totals.wages) %></td>
+        <td><%= swNum(w.totals.gst) %></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+
+<%- include('statement-lines', { t: w.totals, rates: rates, wagesNote: w.wagesKnown ? '(timesheet)' : (w.future ? '' : '(timesheet not in yet)') }) %>
+
+<% if (itemCount) { %>
+  <details class="st-items">
+    <summary><span>Expenses by day</span><span class="st-meta"><%= itemCount %> item<%= itemCount !== 1 ? 's' : '' %></span><i data-lucide="chevron-right" class="st-arrow"></i></summary>
+    <div class="st-items-body">
+      <% itemDays.forEach(function(d) { %>
+        <div class="st-item-day"><%= d.dayName %> <%= d.label %></div>
+        <% d.items.forEach(function(x) { %>
+          <div class="st-item"><span><%= x.description %></span><span><%= swMoney(x.amount) %></span></div>
+        <% }); %>
+      <% }); %>
+    </div>
+  </details>
+<% } %>

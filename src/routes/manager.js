@@ -2143,19 +2143,20 @@ router.get('/investor-reports', async (req, res) => {
     const store = await investor.managerStore(req.user.userId);
     if (!store) throw new Error('No store assignment');
     const view = req.query.view === 'month' ? 'month' : 'week';
-    const [entries, data] = await Promise.all([
+    const [entries, data, dayCash] = await Promise.all([
       investor.getDayEntries(req.user.userId, day),
-      investor.getInvestorView(store.id, view, req.query.date || day)
+      investor.getInvestorView(store.id, view, req.query.date || day),
+      investor.getDayCash(store.id, day)
     ]);
     res.render('manager/investor-reports', {
       user: req.user, sources: investor.SOURCES, storeName: store.name, today: investor.today(),
-      day, entries, data, error: req.query.error || null, success: req.query.success || null
+      day, entries, data, dayCash, error: req.query.error || null, success: req.query.success || null
     });
   } catch (e) {
     console.error('[Manager] investor reports error', e);
     res.render('manager/investor-reports', {
       user: req.user, sources: investor.SOURCES, storeName: '', today: investor.today(),
-      day, entries: {}, data: null, error: 'Failed to load. Please try again.', success: null
+      day, entries: {}, data: null, dayCash: null, error: 'Failed to load. Please try again.', success: null
     });
   }
 });

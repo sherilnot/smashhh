@@ -116,7 +116,8 @@ app.use('/manager', managerRoutes);
 app.use('/warehouse', warehouseRoutes);
 app.use('/receiving-manager', receivingManagerRoutes);
 app.use('/operation-manager', operationManagerRoutes);
-app.use('/investor', investorRoutes);
+app.use('/partner', investorRoutes);
+app.use('/investor', investorRoutes); // old links
 
 // Public pages (linked from the App Store listing)
 const CONTACT_EMAIL = process.env.CONTACT_EMAIL || 'sheril4440@gmail.com';
@@ -142,7 +143,7 @@ app.get('/', requireAuth, (req, res) => {
   if (role === 'warehouse_manager') return res.redirect('/warehouse/dashboard');
   if (role === 'receiving_manager') return res.redirect('/receiving-manager/dashboard');
   if (role === 'operation_manager') return res.redirect('/operation-manager/dashboard');
-  if (role === 'investor') return res.redirect('/investor/dashboard');
+  if (role === 'investor') return res.redirect('/partner/dashboard');
   res.redirect('/login');
 });
 

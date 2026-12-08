@@ -60,7 +60,10 @@ function periodLabel(type, start, end, withYear = true) {
   if (type === 'year') return String(parseYmd(start).getFullYear());
   const a = parseYmd(start), b = parseYmd(end);
   if (start === end) return fmt(start, { day: 'numeric', month: 'short' }) + y;
-  if (a.getMonth() === b.getMonth()) return `${a.getDate()}–${b.getDate()} ${fmt(end, { month: 'short' })}${y}`;
+  if (a.getFullYear() !== b.getFullYear()) {
+    return `${fmt(start, { day: 'numeric', month: 'short', year: 'numeric' })} – ${fmt(end, { day: 'numeric', month: 'short', year: 'numeric' })}`;
+  }
+  if (a.getMonth() === b.getMonth() && a.getDate() <= b.getDate() && daysBetween(start, end) < 31) return `${a.getDate()}–${b.getDate()} ${fmt(end, { month: 'short' })}${y}`;
   return `${fmt(start, { day: 'numeric', month: 'short' })} – ${fmt(end, { day: 'numeric', month: 'short' })}${y}`;
 }
 
@@ -476,6 +479,195 @@ async function getInvestorView(storeId, view, date) {
   };
 }
 
+// ─── Partner statement (the shop's "Income and Expenses" sheet) ────────────────
+//
+// Same layout and sums as the partners' spreadsheet:
+//   Total        = EFTPOS + Cash + Uber + DoorDash
+//   GST          = 5% of each day's total
+//   Platform fee = 33% of Uber and of DoorDash
+//   Net expenses = shop expenses + weekly wages + platform fees
+//   Net income   = Total − Net expenses
+// A month is the Mon–Sun weeks that start in it, so every week (and its
+// wages) belongs to exactly one month.
+
+const GST_RATE = 0.05;
+const PLATFORM_FEE_RATE = 0.33;
+const STATEMENT_VIEWS = ['week', 'month', 'year'];
+
+function sumInto(target, src, keys) { keys.forEach(k => { target[k] = (target[k] || 0) + (src[k] || 0); }); }
+const MONEY_KEYS = ['eftpos', 'cash', 'uber', 'doordash', 'total', 'expenses', 'gst'];
+
+/** Totals and the sheet's derived lines for a set of days plus wages. */
+function summarise(days, wages) {
+  const t = {};
+  MONEY_KEYS.forEach(k => { t[k] = 0; });
+  days.forEach(d => sumInto(t, d, MONEY_KEYS));
+  t.gst = t.total * GST_RATE; // same as adding up each day's GST, without rounding drift
+  t.wages = wages || 0;
+  t.uberFee = t.uber * PLATFORM_FEE_RATE;
+  t.doordashFee = t.doordash * PLATFORM_FEE_RATE;
+  t.fees = t.uberFee + t.doordashFee;
+  t.uberNet = t.uber - t.uberFee;
+  t.doordashNet = t.doordash - t.doordashFee;
+  t.incomeAfterFees = t.total - t.fees;
+  t.netExpenses = t.expenses + t.wages + t.fees;
+  t.netIncome = t.total - t.netExpenses;
+  t.gstCash = t.cash * GST_RATE;
+  t.gstExCash = t.gst - t.gstCash;
+  Object.keys(t).forEach(k => { t[k] = round2(t[k]); });
+  t.mix = ['eftpos', 'cash', 'uber', 'doordash'].map(k => ({ key: k, amount: t[k], share: t.total ? t[k] / t.total : 0 }));
+  return t;
+}
+
+/**
+ * The statement for one shop: a week, a month (its weeks) or a year (its months).
+ * @returns {Promise<object>}
+ */
+async function getStatement(storeId, view, date) {
+  view = STATEMENT_VIEWS.includes(view) ? view : 'month';
+  date = isYmd(date) ? date : today();
+
+  // Which weeks: Mondays from..to
+  let label, firstMonday, lastMonday, periodStart, periodEnd;
+  if (view === 'week') {
+    firstMonday = lastMonday = mondayOf(date);
+    label = periodLabel('week', firstMonday, addDays(firstMonday, 6));
+  } else {
+    const r = periodRange(view, date);
+    periodStart = r.start; periodEnd = r.end;
+    firstMonday = mondayOf(r.start) < r.start ? addDays(mondayOf(r.start), 7) : r.start;
+    lastMonday = mondayOf(r.end);
+    label = periodLabel(view, r.start, r.end);
+  }
+  const from = firstMonday, to = addDays(lastMonday, 6);
+
+  const [repRes, cashRes, expRes, wageRes] = await Promise.all([
+    pool.query(
+      `SELECT source, period_type, period_start, period_end, amount FROM investor_reports
+       WHERE store_id = $1 AND period_start <= $3 AND period_end >= $2`,
+      [storeId, from, to]
+    ),
+    pool.query(
+      `SELECT to_char(submitted_at, 'YYYY-MM-DD') AS day, SUM(amount) AS amount FROM cash_submissions
+       WHERE store_id = $1 AND submitted_at >= $2::date AND submitted_at < ($3::date + 1)
+       GROUP BY 1`,
+      [storeId, from, to]
+    ),
+    pool.query(
+      `SELECT to_char(spent_on, 'YYYY-MM-DD') AS day, amount, description, category FROM shop_expenses
+       WHERE store_id = $1 AND spent_on BETWEEN $2 AND $3
+       ORDER BY spent_on, submitted_at`,
+      [storeId, from, to]
+    ),
+    // Weekly wages: hours on the shop's timesheet × each person's hourly rate
+    pool.query(
+      `SELECT to_char(t.week_start, 'YYYY-MM-DD') AS week, SUM(te.hours_worked * COALESCE(u.hourly_wage, 0)) AS wages
+       FROM timesheets t
+       JOIN timesheet_entries te ON te.timesheet_id = t.id
+       JOIN users u ON u.id = te.employee_id
+       WHERE t.store_id = $1 AND t.week_start BETWEEN $2 AND $3
+       GROUP BY 1`,
+      [storeId, from, lastMonday]
+    )
+  ]);
+
+  // Every day in range
+  const dayMap = {};
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    dayMap[d] = { date: d, label: fmt(d, { day: 'numeric', month: 'short' }), dayName: fmt(d, { weekday: 'long' }),
+                  short: fmt(d, { weekday: 'short' }), eftpos: 0, cash: 0, uber: 0, doordash: 0, expenses: 0, items: [], future: d > today() };
+  }
+  repRes.rows.forEach(r => {
+    const s = ymd(r.period_start), e = ymd(r.period_end);
+    const per = parseFloat(r.amount) / (daysBetween(s, e) + 1); // older weekly/monthly totals spread over their days
+    for (let d = s; d <= e; d = addDays(d, 1)) if (dayMap[d]) dayMap[d][r.source] += per;
+  });
+  cashRes.rows.forEach(c => { if (dayMap[c.day]) dayMap[c.day].cash += parseFloat(c.amount); });
+  expRes.rows.forEach(x => {
+    const d = dayMap[x.day];
+    if (!d) return;
+    d.expenses += parseFloat(x.amount);
+    d.items.push({ description: x.description, amount: parseFloat(x.amount), category: x.category });
+  });
+  Object.values(dayMap).forEach(d => {
+    d.total = d.eftpos + d.cash + d.uber + d.doordash;
+    d.gst = d.total * GST_RATE;
+    MONEY_KEYS.forEach(k => { d[k] = round2(d[k]); });
+  });
+  const wagesByWeek = Object.fromEntries(wageRes.rows.map(w => [w.week, round2(w.wages)]));
+
+  // Weeks
+  const weeks = [];
+  for (let m = firstMonday; m <= lastMonday; m = addDays(m, 7)) {
+    const days = [0, 1, 2, 3, 4, 5, 6].map(i => dayMap[addDays(m, i)]);
+    const wages = Object.prototype.hasOwnProperty.call(wagesByWeek, m) ? wagesByWeek[m] : null;
+    weeks.push({
+      monday: m, sunday: addDays(m, 6),
+      label: periodLabel('week', m, addDays(m, 6)),
+      month: m.slice(0, 7),
+      days, wages, wagesKnown: wages !== null,
+      totals: summarise(days, wages),
+      future: m > today()
+    });
+  }
+  weeks.forEach((w, i) => { w.number = i + 1; });
+
+  // Months (year view)
+  let months = [];
+  if (view === 'year') {
+    const year = periodStart.slice(0, 4);
+    for (let i = 1; i <= 12; i++) {
+      const key = `${year}-${pad(i)}`;
+      const mw = weeks.filter(w => w.month === key);
+      const allDays = [].concat(...mw.map(w => w.days));
+      months.push({ key, label: fmt(key + '-01', { month: 'long' }), date: key + '-01', weeks: mw.length,
+                    totals: summarise(allDays, mw.reduce((t, w) => t + (w.wages || 0), 0)), future: key + '-01' > today() });
+    }
+  }
+
+  const allDays = [].concat(...weeks.map(w => w.days));
+  const totals = summarise(allDays, weeks.reduce((t, w) => t + (w.wages || 0), 0));
+
+  const step = { week: d => addDays(mondayOf(d), 7), month: d => ymd(new Date(parseYmd(d).getFullYear(), parseYmd(d).getMonth() + 1, 1)),
+                 year: d => `${parseYmd(d).getFullYear() + 1}-01-01` }[view];
+  const back = { week: d => addDays(mondayOf(d), -7), month: d => ymd(new Date(parseYmd(d).getFullYear(), parseYmd(d).getMonth() - 1, 1)),
+                 year: d => `${parseYmd(d).getFullYear() - 1}-01-01` }[view];
+  const anchor = view === 'week' ? firstMonday : periodStart;
+  const next = step(anchor);
+
+  return {
+    view, date: anchor, label,
+    range: { from, to, label: periodLabel('week', from, to) },
+    today: today(),
+    isCurrent: from <= today() && today() <= to,
+    prevDate: back(anchor),
+    nextDate: next <= today() ? next : null,
+    weeks, months, totals,
+    missingWages: weeks.filter(w => !w.future && !w.wagesKnown).map(w => w.label),
+    rates: { gst: GST_RATE, fee: PLATFORM_FEE_RATE }
+  };
+}
+
+/** Entries with an attachment in a date range (for the partner page). */
+async function getAttachedReports(storeId, from, to) {
+  const res = await pool.query(
+    `SELECT * FROM investor_reports WHERE store_id = $1 AND file_name IS NOT NULL
+       AND period_start <= $3 AND period_end >= $2 ORDER BY period_start, source`,
+    [storeId, from, to]
+  );
+  return res.rows.map(shapeReport);
+}
+
+/** Cash reported for a shop on one day (from Cash Reports), or null if none. */
+async function getDayCash(storeId, day) {
+  const res = await pool.query(
+    `SELECT SUM(amount) AS total, COUNT(*)::int AS n FROM cash_submissions
+     WHERE store_id = $1 AND submitted_at >= $2::date AND submitted_at < ($2::date + 1)`,
+    [storeId, day]
+  );
+  return res.rows[0].n ? round2(res.rows[0].total) : null;
+}
+
 module.exports = {
   SOURCES,
   PERIOD_TYPES,
@@ -496,5 +688,9 @@ module.exports = {
   getManagerReports,
   getManagerReport,
   getReportFileFor,
-  getInvestorView
+  getInvestorView,
+  STATEMENT_VIEWS,
+  getStatement,
+  getAttachedReports,
+  getDayCash
 };

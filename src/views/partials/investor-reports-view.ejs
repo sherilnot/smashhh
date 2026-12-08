@@ -1,5 +1,5 @@
 <%#
-  EFTPOS / Uber / DoorDash totals for one shop, by week, month (or year).
+  Cash (from Cash Reports) and EFTPOS / Uber / DoorDash totals for one shop, by week, month (or year).
   Locals:
     data      getInvestorView() result
     sources   investorService.SOURCES
@@ -11,7 +11,8 @@
 <%
   var rvMoney = function(n) { return '$' + Number(n || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   var rvShort = function(n) { return n ? Number(n).toLocaleString('en-AU', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 }) : '–'; };
-  var rvTotal = function(o) { return sources.reduce(function(t, s) { return t + (o[s.key] || 0); }, 0); };
+  var rvCols = [{ key: 'cash', label: 'Cash', icon: 'banknote' }].concat(sources);
+  var rvTotal = function(o) { return rvCols.reduce(function(t, s) { return t + (o[s.key] || 0); }, 0); };
   var rvKind = { day: 'Daily', week: 'Weekly', month: 'Monthly' };
   var rvDayHref = (typeof dayHref === 'function') ? dayHref : null;
 %>
@@ -31,16 +32,16 @@
   .rv-nav-label small a { color:var(--ketchup-dark); }
   .rv-tiles { display:grid; grid-template-columns:repeat(2, 1fr); gap:0.5rem; margin-bottom:0.75rem; }
   .rv-tile { background:var(--warm-white); border:1px solid var(--border); border-radius:12px; padding:0.65rem 0.8rem; min-width:0; }
-  .rv-tile.all { background:linear-gradient(135deg, #2a1507, #3d1e06); color:#fff; border:none; }
+  .rv-tile.all { grid-column:1 / -1; background:linear-gradient(135deg, #2a1507, #3d1e06); color:#fff; border:none; }
   .rv-tile-lbl { display:flex; align-items:center; gap:0.3rem; font-size:0.72rem; font-weight:700; color:var(--muted);
                  text-transform:uppercase; letter-spacing:0.4px; }
   .rv-tile.all .rv-tile-lbl { color:rgba(255,255,255,0.7); }
   .rv-tile-lbl .ico { width:14px; height:14px; margin:0; }
   .rv-tile-val { font-size:1.15rem; font-weight:800; font-variant-numeric:tabular-nums; margin-top:0.15rem; overflow-wrap:anywhere; }
   .rv-wrap { overflow-x:auto; background:var(--warm-white); border:1px solid var(--border); border-radius:12px; }
-  .rv-table { width:100%; border-collapse:collapse; font-size:0.76rem; font-variant-numeric:tabular-nums; margin:0;
+  .rv-table { width:100%; border-collapse:collapse; font-size:0.72rem; font-variant-numeric:tabular-nums; margin:0;
               background:transparent; box-shadow:none; border:none; border-radius:0; }
-  .rv-table th, .rv-table td { padding:0.55rem 0.35rem; text-align:right; white-space:nowrap; border-bottom:1px solid #f0ebe3; }
+  .rv-table th, .rv-table td { padding:0.55rem 0.28rem; text-align:right; white-space:nowrap; border-bottom:1px solid #f0ebe3; }
   .rv-table th { font-size:0.68rem; text-transform:uppercase; letter-spacing:0.3px; color:var(--muted); background:transparent; font-weight:700; }
   .rv-table th:first-child, .rv-table td:first-child { text-align:left; position:sticky; left:0; background:var(--warm-white); }
   .rv-table td:first-child a { color:var(--ink); font-weight:700; }
@@ -85,7 +86,7 @@
     <div class="rv-tile-lbl">Total</div>
     <div class="rv-tile-val"><%= rvMoney(rvTotal(data.totals)) %></div>
   </div>
-  <% sources.forEach(function(s) { %>
+  <% rvCols.forEach(function(s) { %>
     <div class="rv-tile">
       <div class="rv-tile-lbl"><i data-lucide="<%= s.icon %>" class="ico"></i><%= s.label %></div>
       <div class="rv-tile-val"><%= rvMoney(data.totals[s.key]) %></div>
@@ -98,7 +99,7 @@
     <thead>
       <tr>
         <th><%= { week: 'Day', month: 'Week', year: 'Month' }[data.view] %> <span style="text-transform:none;">($)</span></th>
-        <% sources.forEach(function(s) { %><th><%= s.label %></th><% }); %>
+        <% rvCols.forEach(function(s) { %><th><%= s.label %></th><% }); %>
         <th>Total</th>
       </tr>
     </thead>
@@ -112,13 +113,13 @@
               <a href="<%= link({ view: data.view === 'year' ? 'month' : 'week', date: b.date }) %>"><%= b.label %></a>
             <% } %>
           </td>
-          <% sources.forEach(function(s) { %><td><%= rvShort(b[s.key]) %></td><% }); %>
+          <% rvCols.forEach(function(s) { %><td><%= rvShort(b[s.key]) %></td><% }); %>
           <td><strong><%= rvShort(rvTotal(b)) %></strong></td>
         </tr>
       <% }); %>
       <tr class="tot">
         <td>Total</td>
-        <% sources.forEach(function(s) { %><td><%= rvShort(data.totals[s.key]) %></td><% }); %>
+        <% rvCols.forEach(function(s) { %><td><%= rvShort(data.totals[s.key]) %></td><% }); %>
         <td><%= rvShort(rvTotal(data.totals)) %></td>
       </tr>
     </tbody>

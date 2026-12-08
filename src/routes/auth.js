@@ -68,7 +68,7 @@ function dashboardPathForRole(role) {
     case 'operation_manager':
       return '/operation-manager/dashboard';
     case 'investor':
-      return '/investor/dashboard';
+      return '/partner/dashboard';
     default:
       return LOGIN_PATH;
   }

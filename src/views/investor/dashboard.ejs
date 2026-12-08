@@ -1,238 +1,258 @@
-<%- include('../partials/header', { title: store ? store.name : 'My Shop', role: 'investor', active: 'dashboard', live: 'investor:updated,cash:submitted,expense:submitted,expense:updated' }) %>
+<%- include('../partials/header', { title: store ? store.name + ' – Income & Expenses' : 'Income & Expenses', role: 'investor', active: 'dashboard', live: 'investor:updated,cash:submitted,expense:submitted,expense:updated,timesheet:submitted' }) %>
 
   <%
-    var money = function(n) { return '$' + Number(n || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
-    var money0 = function(n) { return n ? '$' + Number(n).toLocaleString('en-AU', { maximumFractionDigits: 0 }) : '–'; };
-    var link = function(params) {
+    var money = function(n) { return (n < 0 ? '−$' : '$') + Math.abs(Number(n || 0)).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+    var num = function(n) { return n ? Number(n).toLocaleString('en-AU', { maximumFractionDigits: 0 }) : '–'; };
+    var link = function(params, path) {
       var p = Object.assign({ store: store && stores.length > 1 ? store.id : null, view: data ? data.view : 'month', date: data ? data.date : null }, params);
-      return '/investor/dashboard?' + Object.keys(p).filter(function(k) { return p[k]; })
+      return (path || '/partner/dashboard') + '?' + Object.keys(p).filter(function(k) { return p[k]; })
         .map(function(k) { return k + '=' + encodeURIComponent(p[k]); }).join('&');
     };
-    var kind = { day: 'Daily', week: 'Weekly', month: 'Monthly' };
-    var catLabel = function(key) { var c = expenseCategories.find(function(x) { return x.key === key; }); return c ? c.label : key; };
+    var MIX = { eftpos: 'EFTPOS', cash: 'Cash', uber: 'Uber', doordash: 'DoorDash' };
   %>
 
   <style>
-    .iv-stores { display:flex; gap:0.4rem; flex-wrap:wrap; margin-bottom:0.8rem; }
-    .iv-stores a { padding:0.4rem 0.8rem; border-radius:999px; border:1px solid var(--border); background:var(--warm-white);
+    .st-stores { display:flex; gap:0.4rem; flex-wrap:wrap; margin-bottom:0.8rem; }
+    .st-stores a { padding:0.4rem 0.8rem; border-radius:999px; border:1px solid var(--border); background:var(--warm-white);
                    font-size:0.82rem; font-weight:700; color:var(--text-secondary); text-decoration:none; }
-    .iv-stores a.on { background:var(--ink); color:#fff; border-color:var(--ink); }
-    .iv-tabs { display:flex; gap:0.3rem; padding:0.25rem; background:var(--warm-white); border:1px solid var(--border);
+    .st-stores a.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+    .st-tabs { display:flex; gap:0.3rem; padding:0.25rem; background:var(--warm-white); border:1px solid var(--border);
                border-radius:12px; margin-bottom:0.7rem; }
-    .iv-tabs a { flex:1; text-align:center; padding:0.55rem 0.4rem; border-radius:9px; font-size:0.9rem; font-weight:700;
+    .st-tabs a { flex:1; text-align:center; padding:0.55rem 0.4rem; border-radius:9px; font-size:0.9rem; font-weight:700;
                  color:var(--text-secondary); text-decoration:none; }
-    .iv-tabs a.on { background:linear-gradient(135deg, var(--ketchup), var(--ketchup-dark)); color:#fff; }
-    .iv-nav { display:flex; align-items:center; gap:0.5rem; margin-bottom:1rem; }
-    .iv-nav-btn { width:2.4rem; height:2.4rem; border-radius:10px; border:1px solid var(--border); background:var(--warm-white);
+    .st-tabs a.on { background:linear-gradient(135deg, var(--ketchup), var(--ketchup-dark)); color:#fff; }
+    .st-nav { display:flex; align-items:center; gap:0.5rem; margin-bottom:0.9rem; }
+    .st-nav-btn { width:2.4rem; height:2.4rem; border-radius:10px; border:1px solid var(--border); background:var(--warm-white);
                   display:flex; align-items:center; justify-content:center; color:var(--ink); flex-shrink:0; }
-    .iv-nav-btn.off { opacity:0.3; pointer-events:none; }
-    .iv-nav-btn .ico { width:18px; height:18px; margin:0; }
-    .iv-nav-label { flex:1; text-align:center; font-weight:800; font-size:1.05rem; }
-    .iv-nav-label small { display:block; font-size:0.72rem; font-weight:600; color:var(--muted); }
-    .iv-nav-label small a { color:var(--ketchup-dark); }
+    .st-nav-btn.off { opacity:0.3; pointer-events:none; }
+    .st-nav-btn .ico { width:18px; height:18px; margin:0; }
+    .st-nav-label { flex:1; text-align:center; font-weight:800; font-size:1.05rem; }
+    .st-nav-label small { display:block; font-size:0.72rem; font-weight:600; color:var(--muted); }
+    .st-nav-label small a { color:var(--ketchup-dark); }
 
-    .iv-hero { background:linear-gradient(135deg, #2a1507, #3d1e06); color:#fff; border-radius:16px; padding:1rem 1.15rem;
-               margin-bottom:0.75rem; box-shadow:var(--shadow-md); }
-    .iv-hero-lbl { font-size:0.72rem; text-transform:uppercase; letter-spacing:0.6px; opacity:0.7; }
-    .iv-hero-val { font-size:2rem; font-weight:800; font-variant-numeric:tabular-nums; line-height:1.15; }
-    .iv-hero-sub { font-size:0.78rem; opacity:0.7; margin-top:0.2rem; }
-    .iv-tiles { display:grid; grid-template-columns:1fr 1fr; gap:0.5rem; margin-bottom:0.5rem; }
-    .iv-tile { background:var(--warm-white); border:1px solid var(--border); border-radius:12px; padding:0.7rem 0.8rem; min-width:0; }
-    .iv-tile-lbl { display:flex; align-items:center; gap:0.3rem; font-size:0.74rem; font-weight:700; color:var(--muted);
-                   text-transform:uppercase; letter-spacing:0.4px; }
-    .iv-tile-lbl .ico { width:14px; height:14px; margin:0; }
-    .iv-tile-val { font-size:1.2rem; font-weight:800; font-variant-numeric:tabular-nums; margin-top:0.15rem; overflow-wrap:anywhere; }
-    .iv-tile.exp { grid-column:1 / -1; display:flex; justify-content:space-between; align-items:center; border-left:4px solid #c62828; }
-    .iv-tile.exp .iv-tile-val { color:#c62828; margin:0; }
+    .st-hero { background:linear-gradient(135deg, #2a1507, #3d1e06); color:#fff; border-radius:16px; padding:1rem 1.1rem;
+               box-shadow:var(--shadow-md); margin-bottom:0.6rem; }
+    .st-hero-lbl { font-size:0.72rem; text-transform:uppercase; letter-spacing:0.6px; opacity:0.7; }
+    .st-hero-val { font-size:1.9rem; font-weight:800; font-variant-numeric:tabular-nums; line-height:1.15; }
+    .st-hero-row { display:grid; grid-template-columns:repeat(3, 1fr); gap:0.5rem; margin-top:0.8rem; padding-top:0.7rem;
+                   border-top:1px solid rgba(255,255,255,0.15); }
+    .st-hero-row div { min-width:0; }
+    .st-hero-row span { display:block; font-size:0.66rem; text-transform:uppercase; letter-spacing:0.4px; opacity:0.65; }
+    .st-hero-row b { font-size:0.95rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+    .st-hero-row b.pos { color:#8be28f; }
+    .st-hero-row b.neg { color:#ff9a9a; }
+    .st-dl { display:flex; align-items:center; justify-content:center; gap:0.35rem; padding:0.6rem; margin-bottom:0.9rem;
+             border:1px solid var(--border); border-radius:10px; background:var(--warm-white); color:var(--ink);
+             font-weight:700; font-size:0.85rem; text-decoration:none; }
+    .st-dl .ico { width:16px; height:16px; margin:0; }
+    .st-warn { font-size:0.78rem; color:#8a5a00; background:#fff7e6; border:1px solid #f4d28a; border-radius:10px;
+               padding:0.55rem 0.75rem; margin-bottom:0.8rem; }
 
-    .iv-h2 { font-size:0.95rem; color:var(--ink); margin:1.4rem 0 0.5rem; }
-    .iv-table-wrap { overflow-x:auto; background:var(--warm-white); border:1px solid var(--border); border-radius:12px; }
-    .iv-table { width:100%; border-collapse:collapse; font-size:0.78rem; font-variant-numeric:tabular-nums; margin:0;
+    .st-h2 { font-size:0.95rem; color:var(--ink); margin:1.3rem 0 0.5rem; }
+    .st-card { background:var(--warm-white); border:1px solid var(--border); border-radius:12px; padding:0.75rem 0.85rem; }
+    .st-mix-row { display:grid; grid-template-columns:5.2rem 1fr auto; align-items:center; gap:0.6rem; font-size:0.85rem; padding:0.3rem 0; }
+    .st-mix-row b { font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
+    .st-mix-row small { color:var(--muted); font-weight:600; margin-left:0.3rem; }
+    .st-bar { height:8px; border-radius:99px; background:#f0ebe3; overflow:hidden; }
+    .st-bar i { display:block; height:100%; border-radius:99px; background:linear-gradient(90deg, var(--ketchup), #f4a300); }
+
+    .st-wrap { overflow-x:auto; background:var(--warm-white); border:1px solid var(--border); border-radius:12px; }
+    .st-table { width:100%; border-collapse:collapse; font-size:0.76rem; font-variant-numeric:tabular-nums; margin:0;
                 background:transparent; box-shadow:none; border:none; border-radius:0; }
-    .iv-table th, .iv-table td { padding:0.5rem 0.45rem; text-align:right; white-space:nowrap; border-bottom:1px solid #f0ebe3; }
-    .iv-table th { font-size:0.68rem; text-transform:uppercase; letter-spacing:0.3px; color:var(--muted); background:transparent; font-weight:700; }
-    .iv-table th:first-child, .iv-table td:first-child { text-align:left; position:sticky; left:0; background:var(--warm-white); }
-    .iv-table td:first-child a { color:var(--ink); font-weight:700; }
-    .iv-table td.neg { color:#c62828; }
-    .iv-table tr.tot td { font-weight:800; border-bottom:none; background:#f7f1e8; }
-    .iv-table tr.tot td:first-child { background:#f7f1e8; }
-    .iv-note { font-size:0.74rem; color:var(--muted); margin-top:0.4rem; }
+    .st-table th, .st-table td { padding:0.5rem 0.4rem; text-align:right; white-space:nowrap; border-bottom:1px solid #f0ebe3; }
+    .st-table th { font-size:0.64rem; text-transform:uppercase; letter-spacing:0.3px; color:var(--muted); background:transparent; font-weight:700; white-space:normal; vertical-align:bottom; }
+    .st-table th:first-child, .st-table td:first-child { text-align:left; position:sticky; left:0; background:var(--warm-white); z-index:1; }
+    .st-table td:first-child span { display:block; color:var(--muted); font-size:0.68rem; font-weight:500; }
+    .st-table td:first-child a { color:var(--ink); font-weight:700; }
+    .st-table td.tot { font-weight:700; }
+    .st-table td.exp { color:#b23b3b; }
+    .st-table td.pos { color:#2e7d32; font-weight:700; }
+    .st-table td.neg { color:#c62828; font-weight:700; }
+    .st-table tr.future td { opacity:0.45; }
+    .st-table tr.wages td { background:#fbf6ef; }
+    .st-table tr.wages td:first-child { background:#fbf6ef; }
+    .st-table tr.total td { font-weight:800; border-bottom:none; background:#f3ebdf; }
+    .st-table tr.total td:first-child { background:#f3ebdf; }
 
-    .iv-sec { background:var(--warm-white); border:1px solid var(--border); border-radius:12px; overflow:hidden; margin-top:0.5rem; }
-    .iv-sec > summary { list-style:none; cursor:pointer; padding:0.75rem 0.9rem; display:flex; align-items:center; gap:0.5rem; }
-    .iv-sec > summary::-webkit-details-marker { display:none; }
-    .iv-sec-name { flex:1; font-weight:700; display:flex; align-items:center; gap:0.4rem; }
-    .iv-sec-name .ico { width:16px; height:16px; margin:0; color:var(--muted); }
-    .iv-sec-meta { font-size:0.78rem; color:var(--muted); white-space:nowrap; }
-    .iv-arrow { width:18px; height:18px; margin:0; color:var(--muted); transition:transform 0.2s; flex-shrink:0; }
-    .iv-sec[open] > summary .iv-arrow { transform:rotate(90deg); }
-    .iv-rows { padding:0 0.6rem 0.6rem; }
-    .iv-row { display:flex; align-items:center; gap:0.6rem; padding:0.5rem 0.55rem; background:#fff; border:1px solid #f0ebe3;
-              border-radius:9px; margin-top:0.3rem; }
-    .iv-row-main { flex:1; min-width:0; }
-    .iv-row-title { font-weight:600; font-size:0.86rem; }
-    .iv-row-meta { font-size:0.73rem; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .iv-row-amt { font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; font-size:0.88rem; }
-    .iv-row a.file { display:inline-flex; color:var(--bun-dark); padding:0.25rem; }
-    .iv-row a.file .ico { width:16px; height:16px; margin:0; }
+    .st-lines { background:var(--warm-white); border:1px solid var(--border); border-radius:12px; margin-top:0.5rem; overflow:hidden; }
+    .st-line-group + .st-line-group { border-top:1px solid var(--border); }
+    .st-line { display:flex; justify-content:space-between; gap:0.75rem; padding:0.4rem 0.85rem; font-size:0.84rem; }
+    .st-line span:last-child { font-variant-numeric:tabular-nums; white-space:nowrap; font-weight:600; }
+    .st-line.sub { font-size:0.76rem; color:var(--muted); padding-top:0.15rem; padding-left:1.3rem; }
+    .st-line.sub span:last-child { font-weight:500; }
+    .st-line em { font-style:normal; font-size:0.7rem; color:var(--muted); }
+    .st-line.strong { font-weight:800; }
+    .st-line.strong span:last-child { font-weight:800; }
+    .st-line.big { font-size:1rem; font-weight:800; padding:0.6rem 0.85rem; }
+    .st-line.big span:last-child { font-weight:800; }
+    .st-line.pos span:last-child { color:#2e7d32; }
+    .st-line.neg span:last-child { color:#c62828; }
+
+    .st-week, .st-items { background:var(--warm-white); border:1px solid var(--border); border-radius:12px; overflow:hidden; margin-top:0.5rem; }
+    .st-week > summary, .st-items > summary { list-style:none; cursor:pointer; padding:0.75rem 0.85rem; display:flex; align-items:center; gap:0.5rem; }
+    .st-week > summary::-webkit-details-marker, .st-items > summary::-webkit-details-marker { display:none; }
+    .st-week > summary > span:first-child, .st-items > summary > span:first-child { flex:1; font-weight:700; min-width:0; }
+    .st-meta { font-size:0.76rem; color:var(--muted); white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .st-meta.pos { color:#2e7d32; font-weight:700; }
+    .st-meta.neg { color:#c62828; font-weight:700; }
+    .st-arrow { width:18px; height:18px; margin:0; color:var(--muted); transition:transform 0.2s; flex-shrink:0; }
+    details[open] > summary .st-arrow { transform:rotate(90deg); }
+    .st-week-body { padding:0 0.6rem 0.7rem; }
+    .st-week-body .st-wrap, .st-week-body .st-lines, .st-week-body .st-items { background:#fff; }
+    .st-week-body .st-table th:first-child, .st-week-body .st-table td:first-child { background:#fff; }
+    .st-items-body { padding:0 0.85rem 0.6rem; }
+    .st-item-day { font-size:0.72rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:0.4px; margin-top:0.5rem; }
+    .st-item { display:flex; justify-content:space-between; gap:0.75rem; font-size:0.84rem; padding:0.25rem 0; border-bottom:1px dashed #eee4d6; }
+    .st-item span:last-child { font-variant-numeric:tabular-nums; white-space:nowrap; font-weight:600; }
   </style>
 
-  <h1><%= store ? store.name : 'My Shop' %></h1>
+  <h1 style="margin-bottom:0.2rem;"><%= store ? store.name : 'My Shop' %></h1>
+  <p style="font-size:0.85rem; color:var(--muted); margin:0 0 0.9rem;">Income and expenses</p>
 
   <% if (error) { %>
     <div class="error"><%= error %></div>
   <% } else { %>
 
     <% if (stores.length > 1) { %>
-      <div class="iv-stores">
+      <div class="st-stores">
         <% stores.forEach(function(s) { %>
-          <a href="/investor/dashboard?store=<%= s.id %>&view=<%= data.view %>&date=<%= data.date %>" class="<%= s.id === store.id ? 'on' : '' %>"><%= s.name %></a>
+          <a href="<%= link({ store: s.id }) %>" class="<%= s.id === store.id ? 'on' : '' %>"><%= s.name %></a>
         <% }); %>
       </div>
     <% } %>
 
-    <div class="iv-tabs">
+    <div class="st-tabs">
       <% [['week', 'Week'], ['month', 'Month'], ['year', 'Year']].forEach(function(t) { %>
-        <a href="<%= link({ view: t[0], date: data.view === t[0] ? data.date : (data.isCurrent ? null : data.date) }) %>" class="<%= data.view === t[0] ? 'on' : '' %>"><%= t[1] %></a>
+        <a href="<%= link({ view: t[0], date: data.isCurrent ? null : data.date }) %>" class="<%= data.view === t[0] ? 'on' : '' %>"><%= t[1] %></a>
       <% }); %>
     </div>
 
-    <div class="iv-nav">
-      <a class="iv-nav-btn" href="<%= link({ date: data.prevDate }) %>" aria-label="Previous"><i data-lucide="chevron-left" class="ico"></i></a>
-      <div class="iv-nav-label">
+    <div class="st-nav">
+      <a class="st-nav-btn" href="<%= link({ date: data.prevDate }) %>" aria-label="Previous"><i data-lucide="chevron-left" class="ico"></i></a>
+      <div class="st-nav-label">
         <%= data.label %>
-        <small><% if (data.isCurrent) { %>So far<% } else { %><a href="<%= link({ date: null }) %>">Back to now</a><% } %></small>
+        <small>
+          <% if (data.view !== 'week') { %>Weeks <%= data.range.label %> · <% } %>
+          <% if (data.isCurrent) { %>so far<% } else { %><a href="<%= link({ date: data.today }) %>">back to now</a><% } %>
+        </small>
       </div>
-      <a class="iv-nav-btn<%= data.nextDate ? '' : ' off' %>" href="<%= data.nextDate ? link({ date: data.nextDate }) : '#' %>" aria-label="Next"><i data-lucide="chevron-right" class="ico"></i></a>
+      <a class="st-nav-btn<%= data.nextDate ? '' : ' off' %>" href="<%= data.nextDate ? link({ date: data.nextDate }) : '#' %>" aria-label="Next"><i data-lucide="chevron-right" class="ico"></i></a>
     </div>
 
-    <div class="iv-hero">
-      <div class="iv-hero-lbl">Total takings</div>
-      <div class="iv-hero-val"><%= money(data.totals.takings) %></div>
-      <div class="iv-hero-sub">Cash + EFTPOS + Uber + DoorDash</div>
+    <div class="st-hero">
+      <div class="st-hero-lbl">Gross income</div>
+      <div class="st-hero-val"><%= money(data.totals.total) %></div>
+      <div class="st-hero-row">
+        <div><span>Net expenses</span><b><%= money(data.totals.netExpenses) %></b></div>
+        <div><span>Net income</span><b class="<%= data.totals.netIncome < 0 ? 'neg' : 'pos' %>"><%= money(data.totals.netIncome) %></b></div>
+        <div><span>GST</span><b><%= money(data.totals.gst) %></b></div>
+      </div>
     </div>
 
-    <div class="iv-tiles">
-      <div class="iv-tile">
-        <div class="iv-tile-lbl"><i data-lucide="banknote" class="ico"></i>Cash</div>
-        <div class="iv-tile-val"><%= money(data.totals.cash) %></div>
+    <a class="st-dl" href="<%= link({}, '/partner/statement-export') %>" data-turbo="false"><i data-lucide="file-spreadsheet" class="ico"></i>Download for Excel</a>
+
+    <% if (data.missingWages.length) { %>
+      <div class="st-warn">
+        Wages are only counted once the shop's timesheet is in. Still waiting for:
+        <%= data.missingWages.length > 3 ? data.missingWages.length + ' weeks' : data.missingWages.join(', ') %>.
       </div>
-      <% sources.forEach(function(s) { %>
-        <div class="iv-tile">
-          <div class="iv-tile-lbl"><i data-lucide="<%= s.icon %>" class="ico"></i><%= s.label %></div>
-          <div class="iv-tile-val"><%= money(data.totals[s.key]) %></div>
+    <% } %>
+
+    <h2 class="st-h2">Sales mix</h2>
+    <div class="st-card">
+      <% data.totals.mix.forEach(function(m) { %>
+        <div class="st-mix-row">
+          <span><%= MIX[m.key] %></span>
+          <div class="st-bar"><i style="width:<%= Math.round(m.share * 100) %>%;"></i></div>
+          <b><%= money(m.amount) %><small><%= Math.round(m.share * 100) %>%</small></b>
         </div>
       <% }); %>
-      <div class="iv-tile exp">
-        <div class="iv-tile-lbl"><i data-lucide="receipt-text" class="ico"></i>Shop expenses</div>
-        <div class="iv-tile-val"><%= money(data.totals.expenses) %></div>
-      </div>
     </div>
 
-    <h2 class="iv-h2"><%= { week: 'Day by day', month: 'Week by week', year: 'Month by month' }[data.view] %></h2>
-    <div class="iv-table-wrap">
-      <table class="iv-table">
-        <thead>
-          <tr>
-            <th><%= { week: 'Day', month: 'Week', year: 'Month' }[data.view] %></th>
-            <th>Cash</th>
-            <% sources.forEach(function(s) { %><th><%= s.label %></th><% }); %>
-            <th>Takings</th>
-            <th>Expenses</th>
-          </tr>
-        </thead>
-        <tbody>
-          <% data.buckets.forEach(function(b) { %>
-            <tr>
-              <td>
-                <% if (data.view === 'week') { %><%= b.label %>
-                <% } else { %><a href="<%= link({ view: data.view === 'year' ? 'month' : 'week', date: b.date }) %>"><%= b.label %></a><% } %>
-              </td>
-              <td><%= money0(b.cash) %></td>
-              <% sources.forEach(function(s) { %><td><%= money0(b[s.key]) %></td><% }); %>
-              <td><strong><%= money0(b.takings) %></strong></td>
-              <td class="<%= b.expenses ? 'neg' : '' %>"><%= money0(b.expenses) %></td>
+    <% if (data.view === 'week') { var w = data.weeks[0]; %>
+      <h2 class="st-h2">Day by day</h2>
+      <%- include('../partials/statement-week', { w: w, rates: data.rates }) %>
+
+    <% } else if (data.view === 'month') { %>
+      <h2 class="st-h2">Week by week</h2>
+      <div class="st-wrap">
+        <table class="st-table">
+          <thead><tr><th>Week</th><th>Gross income</th><th>Net expenses</th><th>Net income</th></tr></thead>
+          <tbody>
+            <% data.weeks.forEach(function(w) { %>
+              <tr class="<%= w.future ? 'future' : '' %>">
+                <td><a href="<%= link({ view: 'week', date: w.monday }) %>">Week <%= w.number %></a> <span><%= w.label.replace(/ \d{4}$/, '') %></span></td>
+                <td><%= num(w.totals.total) %></td>
+                <td><%= num(w.totals.netExpenses) %></td>
+                <td class="<%= w.totals.netIncome < 0 ? 'neg' : (w.totals.netIncome > 0 ? 'pos' : '') %>"><%= num(w.totals.netIncome) %></td>
+              </tr>
+            <% }); %>
+            <tr class="total">
+              <td>Month</td>
+              <td><%= num(data.totals.total) %></td>
+              <td><%= num(data.totals.netExpenses) %></td>
+              <td><%= num(data.totals.netIncome) %></td>
             </tr>
-          <% }); %>
-          <tr class="tot">
-            <td>Total</td>
-            <td><%= money0(data.totals.cash) %></td>
-            <% sources.forEach(function(s) { %><td><%= money0(data.totals[s.key]) %></td><% }); %>
-            <td><%= money0(data.totals.takings) %></td>
-            <td class="neg"><%= money0(data.totals.expenses) %></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <% if (data.spread) { %>
-      <div class="iv-note">Weekly and monthly totals are spread evenly over their days, so they can be shown day by day or split between months.</div>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 class="st-h2">Month totals</h2>
+      <%- include('../partials/statement-lines', { t: data.totals, rates: data.rates, wagesNote: '' }) %>
+
+      <h2 class="st-h2">Each week</h2>
+      <% data.weeks.forEach(function(w) { %>
+        <details class="st-week">
+          <summary>
+            <span>Week <%= w.number %> · <%= w.label.replace(/ \d{4}$/, '') %></span>
+            <span class="st-meta <%= w.totals.netIncome < 0 ? 'neg' : (w.totals.netIncome > 0 ? 'pos' : '') %>"><%= money(w.totals.netIncome) %></span>
+            <i data-lucide="chevron-right" class="st-arrow"></i>
+          </summary>
+          <div class="st-week-body"><%- include('../partials/statement-week', { w: w, rates: data.rates }) %></div>
+        </details>
+      <% }); %>
+
+    <% } else { %>
+      <h2 class="st-h2">Month by month</h2>
+      <div class="st-wrap">
+        <table class="st-table">
+          <thead><tr><th>Month</th><th>Gross income</th><th>Net expenses</th><th>Net income</th></tr></thead>
+          <tbody>
+            <% data.months.forEach(function(m) { %>
+              <tr class="<%= m.future ? 'future' : '' %>">
+                <td><a href="<%= link({ view: 'month', date: m.date }) %>"><%= m.label %></a></td>
+                <td><%= num(m.totals.total) %></td>
+                <td><%= num(m.totals.netExpenses) %></td>
+                <td class="<%= m.totals.netIncome < 0 ? 'neg' : (m.totals.netIncome > 0 ? 'pos' : '') %>"><%= num(m.totals.netIncome) %></td>
+              </tr>
+            <% }); %>
+            <tr class="total">
+              <td>Year</td>
+              <td><%= num(data.totals.total) %></td>
+              <td><%= num(data.totals.netExpenses) %></td>
+              <td><%= num(data.totals.netIncome) %></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 class="st-h2">Year totals</h2>
+      <%- include('../partials/statement-lines', { t: data.totals, rates: data.rates, wagesNote: '' }) %>
     <% } %>
 
-    <h2 class="iv-h2">Details</h2>
-
-    <details class="iv-sec">
-      <summary>
-        <span class="iv-sec-name"><i data-lucide="chart-line" class="ico"></i>EFTPOS, Uber &amp; DoorDash</span>
-        <span class="iv-sec-meta"><%= data.reports.length %> entr<%= data.reports.length === 1 ? 'y' : 'ies' %></span>
-        <i data-lucide="chevron-right" class="iv-arrow"></i>
-      </summary>
-      <div class="iv-rows">
-        <% if (data.reports.length === 0) { %><div class="iv-row-meta" style="padding:0.4rem;">Nothing entered by the manager for this period.</div><% } %>
-        <% data.reports.forEach(function(r) { var src = sources.find(function(s) { return s.key === r.source; }); %>
-          <div class="iv-row">
-            <i data-lucide="<%= src ? src.icon : 'circle' %>" class="ico" style="width:16px; height:16px; margin:0; color:var(--muted); flex-shrink:0;"></i>
-            <div class="iv-row-main">
-              <div class="iv-row-title"><%= r.sourceLabel %> · <%= r.label %></div>
-              <div class="iv-row-meta"><%= kind[r.periodType] %><% if (r.partial) { %> · <%= money(r.inRange) %> of it in this period<% } %><% if (r.notes) { %> · <%= r.notes %><% } %></div>
+    <% if (reports && reports.length) { %>
+      <details class="st-items" style="margin-top:1.2rem;">
+        <summary><span>Attached reports</span><span class="st-meta"><%= reports.length %></span><i data-lucide="chevron-right" class="st-arrow"></i></summary>
+        <div class="st-items-body">
+          <% reports.forEach(function(r) { %>
+            <div class="st-item">
+              <a href="/partner/reports/<%= r.id %>/file" target="_blank" rel="noopener" style="color:var(--ink); font-weight:600;"><%= r.sourceLabel %> · <%= r.label %></a>
+              <span><%= money(r.amount) %></span>
             </div>
-            <div class="iv-row-amt"><%= money(r.amount) %></div>
-            <% if (r.hasFile) { %>
-              <a class="file" href="/investor/reports/<%= r.id %>/file" target="_blank" rel="noopener" aria-label="Open report"><i data-lucide="paperclip" class="ico"></i></a>
-            <% } %>
-          </div>
-        <% }); %>
-      </div>
-    </details>
-
-    <details class="iv-sec">
-      <summary>
-        <span class="iv-sec-name"><i data-lucide="banknote" class="ico"></i>Cash reports</span>
-        <span class="iv-sec-meta"><%= data.cash.length %> · <%= money(data.totals.cash) %></span>
-        <i data-lucide="chevron-right" class="iv-arrow"></i>
-      </summary>
-      <div class="iv-rows">
-        <% if (data.cash.length === 0) { %><div class="iv-row-meta" style="padding:0.4rem;">No cash reports in this period.</div><% } %>
-        <% data.cash.forEach(function(c) { %>
-          <div class="iv-row">
-            <div class="iv-row-main">
-              <div class="iv-row-title"><%= c.label %></div>
-              <div class="iv-row-meta"><%= c.by ? 'by ' + c.by : '' %><% if (c.notes) { %> · <%= c.notes %><% } %></div>
-            </div>
-            <div class="iv-row-amt"><%= money(c.amount) %></div>
-          </div>
-        <% }); %>
-      </div>
-    </details>
-
-    <details class="iv-sec">
-      <summary>
-        <span class="iv-sec-name"><i data-lucide="receipt-text" class="ico"></i>Shop expenses</span>
-        <span class="iv-sec-meta"><%= data.expenses.length %> · <%= money(data.totals.expenses) %></span>
-        <i data-lucide="chevron-right" class="iv-arrow"></i>
-      </summary>
-      <div class="iv-rows">
-        <% if (data.expenses.length === 0) { %><div class="iv-row-meta" style="padding:0.4rem;">No shop expenses in this period.</div><% } %>
-        <% data.expenses.forEach(function(x) { %>
-          <div class="iv-row">
-            <div class="iv-row-main">
-              <div class="iv-row-title"><%= x.description %></div>
-              <div class="iv-row-meta"><%= x.label %> · <%= catLabel(x.category) %></div>
-            </div>
-            <div class="iv-row-amt"><%= money(x.amount) %></div>
-          </div>
-        <% }); %>
-      </div>
-    </details>
+          <% }); %>
+        </div>
+      </details>
+    <% } %>
   <% } %>
 
 <%- include('../partials/footer') %>

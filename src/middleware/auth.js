@@ -110,7 +110,7 @@ function roleGuard(role) {
         warehouse_manager: '/warehouse/dashboard',
         receiving_manager: '/receiving-manager/dashboard',
         operation_manager: '/operation-manager/dashboard',
-        investor: '/investor/dashboard'
+        investor: '/partner/dashboard'
       };
       const dest = dashboards[req.user.userRole] || LOGIN_PATH;
       return res.redirect(dest);

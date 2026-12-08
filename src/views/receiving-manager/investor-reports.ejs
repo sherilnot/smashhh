@@ -1,4 +1,4 @@
-<%- include('../partials/header', { title: 'Investor Reports', role: 'receiving_manager', active: 'investor-reports', live: 'investor:updated' }) %>
+<%- include('../partials/header', { title: 'Partner Reports', role: 'receiving_manager', active: 'investor-reports', live: 'investor:updated' }) %>
 
   <%
     var pageUrl = function(params) {
@@ -15,9 +15,9 @@
     .ir-stores a.on { background:var(--ink); color:#fff; border-color:var(--ink); }
   </style>
 
-  <h1>Investor Reports</h1>
+  <h1>Partner Reports</h1>
   <p style="font-size:0.85rem; color:var(--muted); margin:-0.4rem 0 1rem;">
-    EFTPOS, Uber and DoorDash totals entered daily by each shop's manager.
+    EFTPOS, Uber and DoorDash totals entered daily by each shop's manager, with cash from their Cash Reports.
   </p>
 
   <% if (error) { %>

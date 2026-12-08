@@ -16,3 +16,7 @@ android/app/google-services.json
 
 # Private uploads (investor report attachments)
 /uploads/
+
+# Business spreadsheets (real figures and staff pay; repo is public)
+*.xlsx
+*.xls

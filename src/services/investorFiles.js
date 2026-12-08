@@ -39,6 +39,20 @@ function uploadOne(field) {
   });
 }
 
+/** One optional file per source: file_eftpos, file_uber, file_doordash → req.filesBySource */
+function uploadPerSource(keys) {
+  const handler = upload.fields(keys.map(k => ({ name: `file_${k}`, maxCount: 1 })));
+  return (req, res, next) => handler(req, res, err => {
+    if (err) {
+      req.uploadError = err.code === 'LIMIT_FILE_SIZE' ? 'The file is too big (15 MB max)' : (err.message || 'Upload failed');
+      Object.values(req.files || {}).flat().forEach(f => removeFile(f.filename));
+    }
+    req.filesBySource = {};
+    if (!err) keys.forEach(k => { const f = req.files && req.files[`file_${k}`]; if (f && f[0]) req.filesBySource[k] = f[0]; });
+    next();
+  });
+}
+
 function removeFile(name) {
   if (name) fs.unlink(path.join(UPLOAD_DIR, path.basename(name)), () => {});
 }
@@ -60,4 +74,4 @@ async function sendReportFile(req, res) {
   }
 }
 
-module.exports = { UPLOAD_DIR, uploadOne, removeFile, sendReportFile };
+module.exports = { UPLOAD_DIR, uploadOne, uploadPerSource, removeFile, sendReportFile };

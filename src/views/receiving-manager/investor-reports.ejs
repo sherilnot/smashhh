@@ -1,0 +1,41 @@
+<%- include('../partials/header', { title: 'Investor Reports', role: 'receiving_manager', active: 'investor-reports', live: 'investor:updated' }) %>
+
+  <%
+    var pageUrl = function(params) {
+      var p = Object.assign({ store: store ? store.id : null, view: data ? data.view : 'month', date: data ? data.date : null }, params);
+      return '/receiving-manager/investor-reports?' + Object.keys(p).filter(function(k) { return p[k]; })
+        .map(function(k) { return k + '=' + encodeURIComponent(p[k]); }).join('&');
+    };
+  %>
+
+  <style>
+    .ir-stores { display:flex; gap:0.4rem; flex-wrap:wrap; margin-bottom:0.8rem; }
+    .ir-stores a { padding:0.4rem 0.8rem; border-radius:999px; border:1px solid var(--border); background:var(--warm-white);
+                   font-size:0.82rem; font-weight:700; color:var(--text-secondary); text-decoration:none; }
+    .ir-stores a.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  </style>
+
+  <h1>Investor Reports</h1>
+  <p style="font-size:0.85rem; color:var(--muted); margin:-0.4rem 0 1rem;">
+    EFTPOS, Uber and DoorDash totals entered daily by each shop's manager.
+  </p>
+
+  <% if (error) { %>
+    <div class="error"><%= error %></div>
+  <% } else if (!store) { %>
+    <div class="empty">No shops yet.</div>
+  <% } else { %>
+    <div class="ir-stores">
+      <% stores.forEach(function(s) { %>
+        <a href="<%= pageUrl({ store: s.id }) %>" class="<%= s.id === store.id ? 'on' : '' %>"><%= s.name %></a>
+      <% }); %>
+    </div>
+
+    <%- include('../partials/investor-reports-view', {
+          data: data, sources: sources, views: [['week', 'Week'], ['month', 'Month'], ['year', 'Year']],
+          link: pageUrl, dayHref: null,
+          fileHref: function(id) { return '/receiving-manager/investor-reports/' + id + '/file'; }
+        }) %>
+  <% } %>
+
+<%- include('../partials/footer') %>

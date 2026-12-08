@@ -14,6 +14,9 @@ const {
   getMonthlyTrend
 } = require('../services/shopExpenseService');
 
+const investor = require('../services/investorService');
+const { sendReportFile: sendInvestorReportFile } = require('../services/investorFiles');
+
 const router = express.Router();
 router.use(requireAuth, roleGuard('receiving_manager'));
 
@@ -834,5 +837,22 @@ router.get('/expenses-export', async (req, res) => {
     res.status(500).send('Failed to generate download');
   }
 });
+
+// ─── Investor Reports (view only: EFTPOS / Uber / DoorDash entered by shop managers) ─
+
+router.get('/investor-reports', async (req, res) => {
+  try {
+    const stores = await investor.allStores();
+    const store = stores.find(s => s.id === req.query.store) || stores[0] || null;
+    const view = ['week', 'month', 'year'].includes(req.query.view) ? req.query.view : 'month';
+    const data = store ? await investor.getInvestorView(store.id, view, req.query.date) : null;
+    res.render('receiving-manager/investor-reports', { user: req.user, stores, store, data, sources: investor.SOURCES, error: null });
+  } catch (e) {
+    console.error('[ReceivingManager] investor reports error', e);
+    res.render('receiving-manager/investor-reports', { user: req.user, stores: [], store: null, data: null, sources: investor.SOURCES, error: 'Failed to load' });
+  }
+});
+
+router.get('/investor-reports/:id/file', sendInvestorReportFile);
 
 module.exports = router;

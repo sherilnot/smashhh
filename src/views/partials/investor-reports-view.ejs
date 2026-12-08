@@ -1,0 +1,161 @@
+<%#
+  EFTPOS / Uber / DoorDash totals for one shop, by week, month (or year).
+  Locals:
+    data      getInvestorView() result
+    sources   investorService.SOURCES
+    views     e.g. [['week','Week'],['month','Month']]
+    link      function(params) -> URL of this page with view/date changed
+    dayHref   optional function(day) -> URL to open that day (manager: edit it)
+    fileHref  function(id) -> URL of an entry's attachment
+%>
+<%
+  var rvMoney = function(n) { return '$' + Number(n || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+  var rvShort = function(n) { return n ? Number(n).toLocaleString('en-AU', { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 }) : '–'; };
+  var rvTotal = function(o) { return sources.reduce(function(t, s) { return t + (o[s.key] || 0); }, 0); };
+  var rvKind = { day: 'Daily', week: 'Weekly', month: 'Monthly' };
+  var rvDayHref = (typeof dayHref === 'function') ? dayHref : null;
+%>
+<style>
+  .rv-tabs { display:flex; gap:0.3rem; padding:0.25rem; background:var(--warm-white); border:1px solid var(--border);
+             border-radius:12px; margin-bottom:0.7rem; }
+  .rv-tabs a { flex:1; text-align:center; padding:0.55rem 0.4rem; border-radius:9px; font-size:0.9rem; font-weight:700;
+               color:var(--text-secondary); text-decoration:none; }
+  .rv-tabs a.on { background:linear-gradient(135deg, var(--ketchup), var(--ketchup-dark)); color:#fff; }
+  .rv-nav { display:flex; align-items:center; gap:0.5rem; margin-bottom:0.8rem; }
+  .rv-nav-btn { width:2.4rem; height:2.4rem; border-radius:10px; border:1px solid var(--border); background:var(--warm-white);
+                display:flex; align-items:center; justify-content:center; color:var(--ink); flex-shrink:0; }
+  .rv-nav-btn.off { opacity:0.3; pointer-events:none; }
+  .rv-nav-btn .ico { width:18px; height:18px; margin:0; }
+  .rv-nav-label { flex:1; text-align:center; font-weight:800; font-size:1.02rem; }
+  .rv-nav-label small { display:block; font-size:0.72rem; font-weight:600; color:var(--muted); }
+  .rv-nav-label small a { color:var(--ketchup-dark); }
+  .rv-tiles { display:grid; grid-template-columns:repeat(2, 1fr); gap:0.5rem; margin-bottom:0.75rem; }
+  .rv-tile { background:var(--warm-white); border:1px solid var(--border); border-radius:12px; padding:0.65rem 0.8rem; min-width:0; }
+  .rv-tile.all { background:linear-gradient(135deg, #2a1507, #3d1e06); color:#fff; border:none; }
+  .rv-tile-lbl { display:flex; align-items:center; gap:0.3rem; font-size:0.72rem; font-weight:700; color:var(--muted);
+                 text-transform:uppercase; letter-spacing:0.4px; }
+  .rv-tile.all .rv-tile-lbl { color:rgba(255,255,255,0.7); }
+  .rv-tile-lbl .ico { width:14px; height:14px; margin:0; }
+  .rv-tile-val { font-size:1.15rem; font-weight:800; font-variant-numeric:tabular-nums; margin-top:0.15rem; overflow-wrap:anywhere; }
+  .rv-wrap { overflow-x:auto; background:var(--warm-white); border:1px solid var(--border); border-radius:12px; }
+  .rv-table { width:100%; border-collapse:collapse; font-size:0.76rem; font-variant-numeric:tabular-nums; margin:0;
+              background:transparent; box-shadow:none; border:none; border-radius:0; }
+  .rv-table th, .rv-table td { padding:0.55rem 0.35rem; text-align:right; white-space:nowrap; border-bottom:1px solid #f0ebe3; }
+  .rv-table th { font-size:0.68rem; text-transform:uppercase; letter-spacing:0.3px; color:var(--muted); background:transparent; font-weight:700; }
+  .rv-table th:first-child, .rv-table td:first-child { text-align:left; position:sticky; left:0; background:var(--warm-white); }
+  .rv-table td:first-child a { color:var(--ink); font-weight:700; }
+  .rv-table tr.on td { background:#fff4e5; }
+  .rv-table tr.tot td { font-weight:800; border-bottom:none; background:#f7f1e8; }
+  .rv-note { font-size:0.74rem; color:var(--muted); margin-top:0.4rem; }
+  .rv-sec { background:var(--warm-white); border:1px solid var(--border); border-radius:12px; overflow:hidden; margin-top:0.6rem; }
+  .rv-sec > summary { list-style:none; cursor:pointer; padding:0.75rem 0.9rem; display:flex; align-items:center; gap:0.5rem; }
+  .rv-sec > summary::-webkit-details-marker { display:none; }
+  .rv-sec-name { flex:1; font-weight:700; }
+  .rv-sec-meta { font-size:0.78rem; color:var(--muted); white-space:nowrap; }
+  .rv-arrow { width:18px; height:18px; margin:0; color:var(--muted); transition:transform 0.2s; flex-shrink:0; }
+  .rv-sec[open] > summary .rv-arrow { transform:rotate(90deg); }
+  .rv-rows { padding:0 0.6rem 0.6rem; }
+  .rv-row { display:flex; align-items:center; gap:0.6rem; padding:0.5rem 0.55rem; background:#fff; border:1px solid #f0ebe3;
+            border-radius:9px; margin-top:0.3rem; }
+  .rv-row-main { flex:1; min-width:0; }
+  .rv-row-title { font-weight:600; font-size:0.86rem; }
+  .rv-row-meta { font-size:0.73rem; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .rv-row-amt { font-weight:700; font-variant-numeric:tabular-nums; white-space:nowrap; font-size:0.88rem; }
+  .rv-row a.file { display:inline-flex; color:var(--bun-dark); padding:0.25rem; }
+  .rv-row a.file .ico { width:16px; height:16px; margin:0; }
+</style>
+
+<div class="rv-tabs">
+  <% views.forEach(function(t) { %>
+    <a href="<%= link({ view: t[0], date: data.date }) %>" class="<%= data.view === t[0] ? 'on' : '' %>"><%= t[1] %></a>
+  <% }); %>
+</div>
+
+<div class="rv-nav">
+  <a class="rv-nav-btn" href="<%= link({ view: data.view, date: data.prevDate }) %>" aria-label="Previous"><i data-lucide="chevron-left" class="ico"></i></a>
+  <div class="rv-nav-label">
+    <%= data.label %>
+    <small><% if (data.isCurrent) { %>So far<% } else { %><a href="<%= link({ view: data.view, date: data.today }) %>">Back to now</a><% } %></small>
+  </div>
+  <a class="rv-nav-btn<%= data.nextDate ? '' : ' off' %>" href="<%= data.nextDate ? link({ view: data.view, date: data.nextDate }) : '#' %>" aria-label="Next"><i data-lucide="chevron-right" class="ico"></i></a>
+</div>
+
+<div class="rv-tiles">
+  <div class="rv-tile all">
+    <div class="rv-tile-lbl">Total</div>
+    <div class="rv-tile-val"><%= rvMoney(rvTotal(data.totals)) %></div>
+  </div>
+  <% sources.forEach(function(s) { %>
+    <div class="rv-tile">
+      <div class="rv-tile-lbl"><i data-lucide="<%= s.icon %>" class="ico"></i><%= s.label %></div>
+      <div class="rv-tile-val"><%= rvMoney(data.totals[s.key]) %></div>
+    </div>
+  <% }); %>
+</div>
+
+<div class="rv-wrap">
+  <table class="rv-table">
+    <thead>
+      <tr>
+        <th><%= { week: 'Day', month: 'Week', year: 'Month' }[data.view] %> <span style="text-transform:none;">($)</span></th>
+        <% sources.forEach(function(s) { %><th><%= s.label %></th><% }); %>
+        <th>Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      <% data.buckets.forEach(function(b) { %>
+        <tr class="<%= (typeof day !== 'undefined' && data.view === 'week' && b.start === day) ? 'on' : '' %>">
+          <td>
+            <% if (data.view === 'week') { %>
+              <% if (rvDayHref && b.start <= data.today) { %><a href="<%= rvDayHref(b.start) %>"><%= b.label %></a><% } else { %><%= b.label %><% } %>
+            <% } else { %>
+              <a href="<%= link({ view: data.view === 'year' ? 'month' : 'week', date: b.date }) %>"><%= b.label %></a>
+            <% } %>
+          </td>
+          <% sources.forEach(function(s) { %><td><%= rvShort(b[s.key]) %></td><% }); %>
+          <td><strong><%= rvShort(rvTotal(b)) %></strong></td>
+        </tr>
+      <% }); %>
+      <tr class="tot">
+        <td>Total</td>
+        <% sources.forEach(function(s) { %><td><%= rvShort(data.totals[s.key]) %></td><% }); %>
+        <td><%= rvShort(rvTotal(data.totals)) %></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<% if (data.view === 'week' && rvDayHref) { %>
+  <div class="rv-note">Tap a day to enter or change its totals.</div>
+<% } %>
+<% if (data.spread) { %>
+  <div class="rv-note">Older weekly or monthly totals are spread evenly over their days.</div>
+<% } %>
+
+<details class="rv-sec">
+  <summary>
+    <span class="rv-sec-name">Entries</span>
+    <span class="rv-sec-meta"><%= data.reports.length %> in <%= data.label %></span>
+    <i data-lucide="chevron-right" class="rv-arrow"></i>
+  </summary>
+  <div class="rv-rows">
+    <% if (data.reports.length === 0) { %><div class="rv-row-meta" style="padding:0.4rem;">Nothing entered for this period.</div><% } %>
+    <% data.reports.forEach(function(r) { var src = sources.find(function(s) { return s.key === r.source; }); %>
+      <div class="rv-row">
+        <i data-lucide="<%= src ? src.icon : 'circle' %>" class="ico" style="width:16px; height:16px; margin:0; color:var(--muted); flex-shrink:0;"></i>
+        <div class="rv-row-main">
+          <div class="rv-row-title"><%= r.sourceLabel %> · <%= r.label %></div>
+          <% var meta = [];
+             if (r.periodType !== 'day') meta.push(rvKind[r.periodType]);
+             if (r.partial) meta.push(rvMoney(r.inRange) + ' of it in this period');
+             if (r.notes) meta.push(r.notes);
+             if (r.by) meta.push('by ' + r.by); %>
+          <div class="rv-row-meta"><%= meta.join(' · ') %></div>
+        </div>
+        <div class="rv-row-amt"><%= rvMoney(r.amount) %></div>
+        <% if (r.hasFile) { %>
+          <a class="file" href="<%= fileHref(r.id) %>" target="_blank" rel="noopener" aria-label="Open report"><i data-lucide="paperclip" class="ico"></i></a>
+        <% } %>
+      </div>
+    <% }); %>
+  </div>
+</details>

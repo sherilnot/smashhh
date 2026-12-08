@@ -2136,50 +2136,59 @@ router.post('/expenses/:id/delete', notifyOnSuccess('expense:updated', ['receivi
 
 // ─── Investor Reports (EFTPOS / Uber / DoorDash totals for the shop's investor) ─
 
+// day = the day in the form; view/date = the week or month being looked at
 router.get('/investor-reports', async (req, res) => {
-  const result = await investor.getManagerReports(req.user.userId);
-  const editing = req.query.edit ? await investor.getManagerReport(req.user.userId, req.query.edit) : null;
-  res.render('manager/investor-reports', {
-    user: req.user,
-    sources: investor.SOURCES,
-    periodTypes: investor.PERIOD_TYPES,
-    storeName: result.storeName || '',
-    months: result.months || [],
-    today: investor.today(),
-    editing,
-    error: result.success ? (req.query.error || null) : result.error,
-    success: req.query.success || null
-  });
+  const day = investor.isYmd(req.query.day) && req.query.day <= investor.today() ? req.query.day : investor.today();
+  try {
+    const store = await investor.managerStore(req.user.userId);
+    if (!store) throw new Error('No store assignment');
+    const view = req.query.view === 'month' ? 'month' : 'week';
+    const [entries, data] = await Promise.all([
+      investor.getDayEntries(req.user.userId, day),
+      investor.getInvestorView(store.id, view, req.query.date || day)
+    ]);
+    res.render('manager/investor-reports', {
+      user: req.user, sources: investor.SOURCES, storeName: store.name, today: investor.today(),
+      day, entries, data, error: req.query.error || null, success: req.query.success || null
+    });
+  } catch (e) {
+    console.error('[Manager] investor reports error', e);
+    res.render('manager/investor-reports', {
+      user: req.user, sources: investor.SOURCES, storeName: '', today: investor.today(),
+      day, entries: {}, data: null, error: 'Failed to load. Please try again.', success: null
+    });
+  }
 });
 
-router.post('/investor-reports/save', investorFiles.uploadOne('report'),
-  notifyOnSuccess('investor:updated', ['investor', 'store_manager']),
+const INVESTOR_NOTIFY = notifyOnSuccess('investor:updated', ['investor', 'store_manager', 'receiving_manager']);
+const backToDay = (req, extra) => {
+  const day = investor.isYmd(req.body && req.body.date) ? req.body.date : (req.query.day || '');
+  return '/manager/investor-reports?' + (day ? 'day=' + day + '&' : '') + extra;
+};
+
+router.post('/investor-reports/save', investorFiles.uploadPerSource(investor.SOURCES.map(s => s.key)), INVESTOR_NOTIFY,
   async (req, res) => {
-    const back = req.body.id ? `/manager/investor-reports?edit=${encodeURIComponent(req.body.id)}&` : '/manager/investor-reports?';
-    if (req.uploadError) {
-      return res.redirect(back + 'error=' + encodeURIComponent(req.uploadError));
-    }
-    const result = await investor.saveReport(req.user.userId, req.body, req.file);
-    if (!result.success) {
-      investorFiles.removeFile(req.file && req.file.filename);
-      return res.redirect(back + 'error=' + encodeURIComponent(result.error));
-    }
-    investorFiles.removeFile(result.oldFile);
-    res.redirect('/manager/investor-reports?success=' + (result.updated ? 'updated' : 'saved'));
+    if (req.uploadError) return res.redirect(backToDay(req, 'error=' + encodeURIComponent(req.uploadError)));
+    const result = await investor.saveDay(req.user.userId, req.body, req.filesBySource);
+    // Files replaced by new ones, and uploads that didn't end up saved
+    const uploaded = Object.values(req.filesBySource).map(f => f.filename);
+    (await investor.unusedFiles([...uploaded, ...(result.oldFiles || [])])).forEach(investorFiles.removeFile);
+    if (!result.success) return res.redirect(backToDay(req, 'error=' + encodeURIComponent(result.error)));
+    res.redirect(backToDay(req, 'success=saved'));
   });
 
-router.post('/investor-reports/:id/delete', notifyOnSuccess('investor:updated', ['investor', 'store_manager']), async (req, res) => {
+router.post('/investor-reports/:id/delete', INVESTOR_NOTIFY, async (req, res) => {
   const result = await investor.deleteReport(req.user.userId, req.params.id);
-  if (!result.success) return res.redirect('/manager/investor-reports?error=' + encodeURIComponent(result.error));
+  if (!result.success) return res.redirect(backToDay(req, 'error=' + encodeURIComponent(result.error)));
   investorFiles.removeFile(result.file);
-  res.redirect('/manager/investor-reports?success=deleted');
+  res.redirect(backToDay(req, 'success=deleted'));
 });
 
-router.post('/investor-reports/:id/remove-file', notifyOnSuccess('investor:updated', ['investor', 'store_manager']), async (req, res) => {
+router.post('/investor-reports/:id/remove-file', INVESTOR_NOTIFY, async (req, res) => {
   const result = await investor.removeReportFile(req.user.userId, req.params.id);
-  if (!result.success) return res.redirect('/manager/investor-reports?error=' + encodeURIComponent(result.error));
+  if (!result.success) return res.redirect(backToDay(req, 'error=' + encodeURIComponent(result.error)));
   investorFiles.removeFile(result.file);
-  res.redirect('/manager/investor-reports?edit=' + encodeURIComponent(req.params.id) + '&success=file-removed');
+  res.redirect(backToDay(req, 'success=file-removed'));
 });
 
 router.get('/investor-reports/:id/file', investorFiles.sendReportFile);

@@ -185,6 +185,76 @@ async function saveReport(managerId, input, file) {
   }
 }
 
+/**
+ * Save one day's totals: { eftpos, uber, doordash } amounts (blank = leave as
+ * is) plus an optional file per source. Each source is its own daily entry,
+ * so saving the same day again edits it.
+ * @returns {Promise<{ success: boolean, error?: string, saved?: number, oldFiles?: string[], failedFiles?: string[] }>}
+ */
+async function saveDay(managerId, body, filesBySource) {
+  const day = body.date;
+  if (!isYmd(day)) return { success: false, error: 'Choose the date' };
+  if (day > today()) return { success: false, error: "You can't enter a day that hasn't happened yet" };
+  const wanted = SOURCES.filter(s => String(body[s.key] == null ? '' : body[s.key]).trim() !== '' || filesBySource[s.key]);
+  if (!wanted.length) return { success: false, error: 'Enter at least one total' };
+
+  // Check every amount first, so a typo saves nothing
+  for (const s of wanted) {
+    const t = String(body[s.key] == null ? '' : body[s.key]).trim();
+    if (t !== '' && (isNaN(Number(t)) || Number(t) < 0)) return { success: false, error: `Check the ${s.label} amount` };
+  }
+
+  const current = await getDayEntries(managerId, day);
+  const oldFiles = [], failedFiles = [];
+  let saved = 0;
+  for (const s of wanted) {
+    let amount = String(body[s.key] == null ? '' : body[s.key]).trim();
+    const file = filesBySource[s.key] || null;
+    const existing = current[s.key] || null;
+    if (amount === '') {
+      // Only a file for this source: needs an existing total to attach it to
+      if (!existing) {
+        if (file) failedFiles.push(file.filename);
+        return { success: false, error: `Enter the ${s.label} total for the file you attached`, saved, oldFiles, failedFiles };
+      }
+      amount = String(existing.amount);
+    }
+    const r = await saveReport(managerId, { source: s.key, periodType: 'day', date: day, amount, notes: body[`${s.key}_notes`] != null ? body[`${s.key}_notes`] : (existing && existing.notes) }, file);
+    if (!r.success) {
+      if (file) failedFiles.push(file.filename);
+      return { success: false, error: `${s.label}: ${r.error}`, saved, oldFiles, failedFiles };
+    }
+    if (r.oldFile) oldFiles.push(r.oldFile);
+    saved++;
+  }
+  return { success: true, saved, oldFiles, failedFiles };
+}
+
+/** The manager's daily entries for one day, keyed by source. */
+async function getDayEntries(managerId, day) {
+  const store = await managerStore(managerId);
+  if (!store || !isYmd(day)) return {};
+  const res = await pool.query(
+    `SELECT * FROM investor_reports WHERE store_id = $1 AND period_type = 'day' AND period_start = $2`,
+    [store.id, day]
+  );
+  return Object.fromEntries(res.rows.map(r => [r.source, shapeReport(r)]));
+}
+
+/** Of these uploaded file names, the ones no entry uses (safe to delete). */
+async function unusedFiles(names) {
+  names = names.filter(Boolean);
+  if (!names.length) return [];
+  const res = await pool.query('SELECT file_name FROM investor_reports WHERE file_name = ANY($1)', [names]);
+  const used = new Set(res.rows.map(r => r.file_name));
+  return names.filter(n => !used.has(n));
+}
+
+/** All shops, for head office pickers. */
+async function allStores() {
+  return (await pool.query('SELECT id, name FROM stores ORDER BY name')).rows;
+}
+
 /** @returns {Promise<{ success: boolean, error?: string, file?: string }>} */
 async function deleteReport(managerId, id) {
   try {
@@ -398,6 +468,7 @@ async function getInvestorView(storeId, view, date) {
   return {
     view, date: start, start, end,
     label: periodLabel(view, start, end),
+    today: today(),
     isCurrent: start <= today() && today() <= end,
     prevDate: back(start),
     nextDate: next <= today() ? next : null,
@@ -414,7 +485,12 @@ module.exports = {
   periodLabel,
   managerStore,
   investorStores,
+  isYmd,
   saveReport,
+  saveDay,
+  getDayEntries,
+  unusedFiles,
+  allStores,
   deleteReport,
   removeReportFile,
   getManagerReports,

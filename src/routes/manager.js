@@ -11,7 +11,7 @@ const { generateTimesheet, submitTimesheet, confirmTimesheet } = require('../ser
 const { getOrCreateTodayChecklist, submitChecklist: submitStoreChecklist, saveChecklist: saveStoreChecklist } = require('../services/storeChecklistService');
 const { getNotificationStats, getEmployeesNeedingReminder, getRecentNotificationLogs, getDeliveryRate } = require('../services/notificationTrackerService');
 const { getOrCreateTodayInvoice, submitInvoice: submitReceivedInvoice, addInvoiceItem } = require('../services/receivedInvoiceService');
-const { createCashSubmission, getManagerCashSubmissions } = require('../services/cashSubmissionService');
+const { createCashSubmission } = require('../services/cashSubmissionService');
 const { createMaintenanceReport, getManagerMaintenanceReports } = require('../services/maintenanceService');
 const {
   CATEGORIES: EXPENSE_CATEGORIES,
@@ -1917,62 +1917,45 @@ router.get('/received-invoice/download', async (req, res) => {
   }
 });
 
-// ─── Cash Submissions (Send cash photos to OM001) ───────────────────────────────
+// ─── Cash (part of the Sales Report day: amount + photos for payroll) ──────────
 
-router.get('/cash', async (req, res) => {
+// The old Cash Report page now lives on the Sales Report
+router.get('/cash', (req, res) => res.redirect('/manager/investor-reports'));
+
+const cashPhotos = cashUpload.array('photos', 5);
+router.post('/cash/submit', (req, res, next) => cashPhotos(req, res, err => {
+  if (err) req.uploadError = err.code === 'LIMIT_FILE_SIZE' ? 'A photo is too big (10 MB max)' : (err.message || 'Upload failed');
+  next();
+}), async (req, res) => {
+  const day = investor.isYmd(req.body && req.body.date) && req.body.date <= investor.today() ? req.body.date : investor.today();
+  const back = q => res.redirect(`/manager/investor-reports?day=${day}&view=week&date=${day}&${q}#cash`);
+  const fail = msg => back('error=' + encodeURIComponent(msg));
   try {
-    const result = await getManagerCashSubmissions(req.user.userId);
-    res.render('manager/cash', {
-      user: req.user,
-      submissions: result.success ? result.submissions : [],
-      error: result.success ? (req.query.error || null) : result.error,
-      success: req.query.success === '1'
-    });
-  } catch (e) {
-    console.error('[Manager] cash page error', e);
-    res.render('manager/cash', {
-      user: req.user,
-      submissions: [],
-      error: 'Failed to load page',
-      success: false
-    });
-  }
-});
+    if (req.uploadError) return fail(req.uploadError);
+    const parsedAmount = parseFloat(req.body.amount);
+    if (isNaN(parsedAmount) || parsedAmount < 0) return fail('Please enter a valid cash amount');
+    if (!req.files || req.files.length === 0) return fail('Please add at least one photo of the cash');
 
-router.post('/cash/submit', cashUpload.array('photos', 5), async (req, res) => {
-  try {
-    const { amount, notes } = req.body;
-    const parsedAmount = parseFloat(amount);
+    const result = await createCashSubmission(req.user.userId, parsedAmount, req.body.notes, req.files, day);
+    if (!result.success) return fail(result.error);
 
-    if (isNaN(parsedAmount) || parsedAmount < 0) {
-      return res.redirect('/manager/cash?error=' + encodeURIComponent('Please enter a valid amount'));
-    }
-
-    if (!req.files || req.files.length === 0) {
-      return res.redirect('/manager/cash?error=' + encodeURIComponent('Please upload at least one photo'));
-    }
-
-    const result = await createCashSubmission(req.user.userId, parsedAmount, notes, req.files);
-    if (!result.success) {
-      return res.redirect('/manager/cash?error=' + encodeURIComponent(result.error));
-    }
-
-    // Nudge payroll + operations cash lists
+    // Nudge payroll, operations and the partner
     broadcast('cash:submitted', {
       roles: ['receiving_manager', 'operation_manager', 'investor'],
       data: { message: 'New cash report received' }
     });
+    broadcast('investor:updated', { roles: ['investor', 'store_manager', 'receiving_manager'], data: {} });
     notifyFromUser(req.user.userId, {
       roles: ['receiving_manager', 'operation_manager'],
       title: a => `New cash report – ${a.storeName}`,
       message: a => `${a.storeName} submitted a cash report of $${parsedAmount.toFixed(2)}.`,
-      urlByRole: { receiving_manager: '/receiving-manager/cash', operation_manager: '/operation-manager/cash' }
+      urlByRole: { receiving_manager: '/receiving-manager/investor-reports', operation_manager: '/operation-manager/cash' }
     });
 
-    res.redirect('/manager/cash?success=1');
+    back('success=cash');
   } catch (e) {
     console.error('[Manager] cash submit error', e);
-    res.redirect('/manager/cash?error=' + encodeURIComponent('Failed to submit'));
+    fail('Failed to send the cash report');
   }
 });
 

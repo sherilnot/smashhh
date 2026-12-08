@@ -1,4 +1,4 @@
-<%- include('../partials/header', { title: 'Partner Reports', role: 'store_manager', active: 'investor-reports', live: 'investor:updated' }) %>
+<%- include('../partials/header', { title: 'Sales Report', role: 'store_manager', active: 'investor-reports', live: 'investor:updated' }) %>
 
   <%
     var money = function(n) { return '$' + Number(n || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
@@ -49,19 +49,31 @@
     .ir-submit { width:100%; margin-top:0.8rem; padding:0.95rem; font-size:1rem; font-weight:700; color:#fff; border:none; border-radius:12px;
                  cursor:pointer; background:linear-gradient(135deg, var(--ketchup), var(--ketchup-dark));
                  box-shadow:0 4px 16px rgba(230,57,70,0.3); }
-    .ir-cash { display:block; text-decoration:none; color:var(--ink); }
-    .ir-cash-val { margin-left:auto; font-variant-numeric:tabular-nums; }
-    .ir-cash-note { font-size:0.74rem; color:var(--muted); margin-top:0.2rem; }
+    .ir-src { position:relative; }
+    .ir-cash-val { font-variant-numeric:tabular-nums; }
+    .ir-cash-list { display:flex; flex-direction:column; gap:0.3rem; margin-bottom:0.4rem; }
+    .ir-cash-item { display:flex; align-items:center; gap:0.5rem; font-size:0.85rem; padding:0.4rem 0.55rem;
+                    background:var(--cream); border:1px solid var(--border); border-radius:8px; }
+    .ir-cash-item span { flex:1; min-width:0; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ir-cash-item em { font-style:normal; font-size:0.68rem; font-weight:700; padding:0.12rem 0.45rem; border-radius:999px;
+                       background:#fef3e2; color:var(--bun-dark); }
+    .ir-cash-item em.ok { background:#e8f5e9; color:#2e7d32; }
+    .ir-cash-note { font-size:0.74rem; color:var(--muted); margin:0 0 0.45rem; }
+    .ir-cash-notes { width:100%; margin-top:0.5rem; padding:0.5rem 0.6rem; border:1px solid var(--border); border-radius:8px;
+                     font-size:0.9rem; background:var(--cream); box-sizing:border-box; }
+    .ir-cash-btn { margin-top:0.6rem; padding:0.75rem; font-size:0.95rem; background:linear-gradient(135deg, #8B6914, #A07D1A);
+                   box-shadow:0 4px 16px rgba(139,105,20,0.25); }
     .ir-h2 { font-size:1rem; margin:1.75rem 0 0.6rem; color:var(--ink); }
   </style>
 
-  <h1>Partner Reports</h1>
+  <h1>Sales Report</h1>
   <p style="font-size:0.85rem; color:var(--muted); margin:-0.4rem 0 1rem;">
-    Enter <%= storeName || 'your shop' %>'s EFTPOS, Uber and DoorDash totals for each day. Cash comes from your Cash Reports. Your partner and payroll see everything straight away.
+    Enter <%= storeName || 'your shop' %>'s cash, EFTPOS, Uber and DoorDash for each day. Payroll and your partner see it straight away.
   </p>
 
   <% if (error) { %><div class="error"><%= error %></div><% } %>
   <% if (success === 'saved') { %><div class="msg">Saved for <%= dayLabel(day) %></div><% } %>
+  <% if (success === 'cash') { %><div class="msg">Cash report sent for <%= dayLabel(day) %></div><% } %>
   <% if (success === 'deleted') { %><div class="msg">Total deleted</div><% } %>
   <% if (success === 'file-removed') { %><div class="msg">Attachment removed</div><% } %>
 
@@ -77,15 +89,43 @@
     <a class="ir-day-btn<%= nextDay > today ? ' off' : '' %>" href="<%= nextDay > today ? '#' : dayUrl(nextDay) %>" aria-label="Next day"><i data-lucide="chevron-right" class="ico"></i></a>
   </div>
 
-  <form method="POST" action="/manager/investor-reports/save?day=<%= day %>" enctype="multipart/form-data" data-upload>
+  <!-- Cash: its own form (amount + photos go to payroll as a cash report for this day) -->
+  <form id="cash" class="ir-src" method="POST" action="/manager/cash/submit" enctype="multipart/form-data" data-upload>
     <input type="hidden" name="date" value="<%= day %>">
-    <a class="ir-src ir-cash" href="/manager/cash">
-      <div class="ir-src-head" style="margin:0;">
-        <i data-lucide="banknote" class="ico"></i>Cash
-        <span class="ir-cash-val"><%= dayCash === null ? 'No cash report' : money(dayCash) %></span>
+    <div class="ir-src-head">
+      <i data-lucide="banknote" class="ico"></i>Cash
+      <% if (dayCash && dayCash.items.length) { %><span class="saved">Sent <span class="ir-cash-val"><%= money(dayCash.total) %></span></span><% } %>
+    </div>
+    <% if (dayCash && dayCash.items.length) { %>
+      <div class="ir-cash-list">
+        <% dayCash.items.forEach(function(c) { %>
+          <div class="ir-cash-item">
+            <strong><%= money(c.amount) %></strong>
+            <span><%= c.photos %> photo<%= c.photos === 1 ? '' : 's' %><%= c.notes ? ' · ' + c.notes : '' %></span>
+            <em class="<%= c.status === 'reviewed' ? 'ok' : '' %>"><%= c.status === 'reviewed' ? 'Reviewed' : 'Sent' %></em>
+          </div>
+        <% }); %>
       </div>
-      <div class="ir-cash-note">From your Cash Report for this day</div>
-    </a>
+      <div class="ir-cash-note">Add another only if there was more cash for this day.</div>
+    <% } %>
+    <div class="ir-amount">
+      <span>$</span>
+      <input type="number" name="amount" step="0.01" min="0" inputmode="decimal" placeholder="0.00" required aria-label="Cash amount">
+    </div>
+    <div class="ir-src-foot">
+      <input type="file" id="cash_photos" name="photos" accept="image/*" multiple required style="position:absolute; width:1px; height:1px; opacity:0;"
+             onchange="document.getElementById('fn_cash').textContent = this.files.length ? this.files.length + ' photo' + (this.files.length > 1 ? 's' : '') : ''">
+      <button type="button" class="ir-file-btn" onclick="document.getElementById('cash_photos').click()">
+        <i data-lucide="camera" class="ico"></i>Add photos (max 5)
+      </button>
+      <span class="ir-file-name" id="fn_cash"></span>
+    </div>
+    <input type="text" name="notes" placeholder="Note (optional)" class="ir-cash-notes" aria-label="Cash note">
+    <button type="submit" class="ir-submit ir-cash-btn">Send cash report</button>
+  </form>
+
+  <form method="POST" action="/manager/investor-reports/save?day=<%= day %>" enctype="multipart/form-data" data-upload style="margin-top:0.6rem;">
+    <input type="hidden" name="date" value="<%= day %>">
     <% sources.forEach(function(s) { var e = entries[s.key]; %>
       <div class="ir-src">
         <div class="ir-src-head">

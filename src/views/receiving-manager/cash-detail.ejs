@@ -1,4 +1,4 @@
-<%- include('../partials/header', { title: 'Cash Report Detail', role: 'receiving_manager', active: 'cash' }) %>
+<%- include('../partials/header', { title: 'Cash Report Detail', role: 'receiving_manager', active: 'investor-reports' }) %>
 
   <h1>Cash Report Detail</h1>
 
@@ -48,7 +48,7 @@
     <% } %>
 
     <div style="margin-top: 1.5rem;">
-      <a href="/receiving-manager/cash" class="btn" style="padding: 6px 16px;">&larr; Back to Cash Reports</a>
+      <a href="/receiving-manager/investor-reports?store=<%= submission.store_id %>" class="btn" style="padding: 6px 16px;">&larr; Back to Sales Report</a>
     </div>
   <% } %>
 

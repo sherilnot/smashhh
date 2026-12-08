@@ -11,9 +11,10 @@ const { pool } = require('../config/database');
  * @param {number} amount
  * @param {string} notes
  * @param {Array} files - Array of multer file objects
+ * @param {string} [day] - YYYY-MM-DD the cash is for (Sales Report day); omitted or today = now
  * @returns {Promise<{ success: boolean, error?: string }>}
  */
-async function createCashSubmission(managerId, amount, notes, files) {
+async function createCashSubmission(managerId, amount, notes, files, day) {
   const client = await pool.connect();
   try {
     // Find manager's store
@@ -34,9 +35,11 @@ async function createCashSubmission(managerId, amount, notes, files) {
     await client.query('BEGIN');
 
     const subRes = await client.query(
-      `INSERT INTO cash_submissions (store_id, submitted_by, amount, notes)
-       VALUES ($1, $2, $3, $4) RETURNING id`,
-      [storeId, managerId, amount, notes || '']
+      `INSERT INTO cash_submissions (store_id, submitted_by, amount, notes, submitted_at)
+       VALUES ($1, $2, $3, $4,
+               CASE WHEN $5::date IS NULL OR $5::date = CURRENT_DATE THEN NOW() ELSE ($5::date + time '12:00') END)
+       RETURNING id`,
+      [storeId, managerId, amount, notes || '', day || null]
     );
     const submissionId = subRes.rows[0].id;
 

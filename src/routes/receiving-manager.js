@@ -745,17 +745,10 @@ router.get('/timesheets-monthly/download', async (req, res) => {
   }
 });
 
-// ─── Cash Reports (Payroll receives cash submissions from shop managers) ───────
+// ─── Cash Reports (photos of one cash report; the list is on the Sales Report) ─
 
-router.get('/cash', async (req, res) => {
-  try {
-    const { byStore, total, cashPeriods } = await getCashReportsByStore();
-    res.render('receiving-manager/cash', { user: req.user, byStore, total, cashPeriods });
-  } catch (e) {
-    console.error('[ReceivingManager] cash list error', e);
-    res.render('receiving-manager/cash', { user: req.user, byStore: {}, total: 0, cashPeriods: {} });
-  }
-});
+// Cash reports are now part of the Sales Report
+router.get('/cash', (req, res) => res.redirect('/receiving-manager/investor-reports'));
 
 router.get('/cash/:id', async (req, res) => {
   try {
@@ -838,7 +831,7 @@ router.get('/expenses-export', async (req, res) => {
   }
 });
 
-// ─── Investor Reports (view only: EFTPOS / Uber / DoorDash entered by shop managers) ─
+// ─── Sales Report (view only: cash, EFTPOS, Uber and DoorDash from shop managers) ─
 
 router.get('/investor-reports', async (req, res) => {
   try {

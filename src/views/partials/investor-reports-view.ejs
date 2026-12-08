@@ -1,5 +1,5 @@
 <%#
-  Cash (from Cash Reports) and EFTPOS / Uber / DoorDash totals for one shop, by week, month (or year).
+  Cash and EFTPOS / Uber / DoorDash totals for one shop, by week, month (or year).
   Locals:
     data      getInvestorView() result
     sources   investorService.SOURCES
@@ -7,6 +7,7 @@
     link      function(params) -> URL of this page with view/date changed
     dayHref   optional function(day) -> URL to open that day (manager: edit it)
     fileHref  function(id) -> URL of an entry's attachment
+    cashHref  optional function(id) -> URL of one cash report's photos (payroll)
 %>
 <%
   var rvMoney = function(n) { return '$' + Number(n || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
@@ -15,6 +16,7 @@
   var rvTotal = function(o) { return rvCols.reduce(function(t, s) { return t + (o[s.key] || 0); }, 0); };
   var rvKind = { day: 'Daily', week: 'Weekly', month: 'Monthly' };
   var rvDayHref = (typeof dayHref === 'function') ? dayHref : null;
+  var rvCashHref = (typeof cashHref === 'function') ? cashHref : null;
 %>
 <style>
   .rv-tabs { display:flex; gap:0.3rem; padding:0.25rem; background:var(--warm-white); border:1px solid var(--border);
@@ -58,6 +60,7 @@
   .rv-rows { padding:0 0.6rem 0.6rem; }
   .rv-row { display:flex; align-items:center; gap:0.6rem; padding:0.5rem 0.55rem; background:#fff; border:1px solid #f0ebe3;
             border-radius:9px; margin-top:0.3rem; }
+  .rv-row-link { text-decoration:none; color:inherit; }
   .rv-row-main { flex:1; min-width:0; }
   .rv-row-title { font-weight:600; font-size:0.86rem; }
   .rv-row-meta { font-size:0.73rem; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -131,6 +134,31 @@
 <% if (data.spread) { %>
   <div class="rv-note">Older weekly or monthly totals are spread evenly over their days.</div>
 <% } %>
+
+<details class="rv-sec">
+  <summary>
+    <span class="rv-sec-name">Cash reports</span>
+    <span class="rv-sec-meta"><%= data.cash.length %> in <%= data.label %></span>
+    <i data-lucide="chevron-right" class="rv-arrow"></i>
+  </summary>
+  <div class="rv-rows">
+    <% if (data.cash.length === 0) { %><div class="rv-row-meta" style="padding:0.4rem;">No cash reports for this period.</div><% } %>
+    <% data.cash.forEach(function(c) { %>
+      <% var cMeta = [c.photos + ' photo' + (c.photos === 1 ? '' : 's'), c.status === 'reviewed' ? 'Reviewed' : 'Sent'];
+         if (c.notes) cMeta.push(c.notes);
+         if (c.by) cMeta.push('by ' + c.by); %>
+      <% if (rvCashHref) { %><a class="rv-row rv-row-link" href="<%= rvCashHref(c.id) %>"><% } else { %><div class="rv-row"><% } %>
+        <i data-lucide="banknote" class="ico" style="width:16px; height:16px; margin:0; color:var(--muted); flex-shrink:0;"></i>
+        <div class="rv-row-main">
+          <div class="rv-row-title">Cash · <%= c.label %></div>
+          <div class="rv-row-meta"><%= cMeta.join(' · ') %></div>
+        </div>
+        <div class="rv-row-amt"><%= rvMoney(c.amount) %></div>
+        <% if (rvCashHref) { %><i data-lucide="image" class="ico" style="width:16px; height:16px; margin:0; color:var(--muted); flex-shrink:0;"></i><% } %>
+      <% if (rvCashHref) { %></a><% } else { %></div><% } %>
+    <% }); %>
+  </div>
+</details>
 
 <details class="rv-sec">
   <summary>

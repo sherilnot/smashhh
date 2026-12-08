@@ -409,8 +409,9 @@ async function getInvestorView(storeId, view, date) {
 
   const [cashRes, expRes, repRes] = await Promise.all([
     pool.query(
-      `SELECT c.id, c.amount, c.notes, c.submitted_at, to_char(c.submitted_at, 'YYYY-MM-DD') AS day,
-              u.first_name, u.last_name
+      `SELECT c.id, c.amount, c.notes, c.status, c.submitted_at, to_char(c.submitted_at, 'YYYY-MM-DD') AS day,
+              u.first_name, u.last_name,
+              (SELECT COUNT(*)::int FROM cash_submission_images i WHERE i.submission_id = c.id) AS photos
        FROM cash_submissions c LEFT JOIN users u ON u.id = c.submitted_by
        WHERE c.store_id = $1 AND c.submitted_at >= $2::date AND c.submitted_at < ($3::date + 1)
        ORDER BY c.submitted_at DESC`,
@@ -435,7 +436,8 @@ async function getInvestorView(storeId, view, date) {
   const cash = cashRes.rows.map(c => {
     const amount = parseFloat(c.amount);
     add('cash', c.day, amount);
-    return { day: c.day, label: periodLabel('day', c.day, c.day, false), amount, notes: c.notes, by: `${c.first_name || ''} ${c.last_name || ''}`.trim() };
+    return { id: c.id, day: c.day, label: periodLabel('day', c.day, c.day, false), amount, notes: c.notes, status: c.status,
+             photos: c.photos, by: `${c.first_name || ''} ${c.last_name || ''}`.trim() };
   });
   const expenses = expRes.rows.map(e => {
     const amount = parseFloat(e.amount);
@@ -659,13 +661,18 @@ async function getAttachedReports(storeId, from, to) {
 }
 
 /** Cash reported for a shop on one day (from Cash Reports), or null if none. */
+/** The cash reports a shop sent for one day: { total, items: [{ id, amount, notes, status, photos, at }] } */
 async function getDayCash(storeId, day) {
   const res = await pool.query(
-    `SELECT SUM(amount) AS total, COUNT(*)::int AS n FROM cash_submissions
-     WHERE store_id = $1 AND submitted_at >= $2::date AND submitted_at < ($2::date + 1)`,
+    `SELECT c.id, c.amount, c.notes, c.status, c.submitted_at,
+            (SELECT COUNT(*)::int FROM cash_submission_images i WHERE i.submission_id = c.id) AS photos
+     FROM cash_submissions c
+     WHERE c.store_id = $1 AND c.submitted_at >= $2::date AND c.submitted_at < ($2::date + 1)
+     ORDER BY c.submitted_at`,
     [storeId, day]
   );
-  return res.rows[0].n ? round2(res.rows[0].total) : null;
+  const items = res.rows.map(r => ({ id: r.id, amount: parseFloat(r.amount), notes: r.notes, status: r.status, photos: r.photos, at: r.submitted_at }));
+  return { total: round2(items.reduce((t, i) => t + i.amount, 0)), items };
 }
 
 module.exports = {

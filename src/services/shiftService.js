@@ -458,7 +458,42 @@ async function autoCompleteShifts() {
   }
 }
 
+/**
+ * One shift per employee per day: the employee's other rostered shift on the
+ * same calendar day as `shiftId` (at any shop), or null if they're free.
+ * Pending requests don't count; confirmed and completed shifts do.
+ * @param {{ query: Function }} db  pool or a transaction client
+ * @returns {Promise<{ id, start_time, end_time, store_name } | null>}
+ */
+async function sameDayShift(db, employeeId, shiftId) {
+  const s = await db.query('SELECT start_time FROM shifts WHERE id = $1', [shiftId]);
+  if (!s.rows.length) return null;
+  const t = new Date(s.rows[0].start_time);
+  const from = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+  const to = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1);
+  const r = await db.query(
+    `SELECT s.id, s.start_time, s.end_time, st.name AS store_name
+     FROM shift_bookings sb
+     JOIN shifts s ON s.id = sb.shift_id
+     LEFT JOIN stores st ON st.id = s.store_id
+     WHERE sb.employee_id = $1 AND sb.booking_status IN ('confirmed', 'completed')
+       AND s.id <> $2 AND s.start_time >= $3 AND s.start_time < $4
+     ORDER BY s.start_time LIMIT 1`,
+    [employeeId, shiftId, from, to]
+  );
+  return r.rows[0] || null;
+}
+
+/** "already has a shift that day (11:00–17:30 at Seaford)" */
+function sameDayMessage(name, other) {
+  const hm = d => new Date(d).toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return `${name || 'This employee'} already has a shift that day (${hm(other.start_time)}–${hm(other.end_time)}` +
+    `${other.store_name ? ' at ' + other.store_name : ''}). One shift per person per day.`;
+}
+
 module.exports = {
+  sameDayShift,
+  sameDayMessage,
   occupiedCount,
   validateBookingRequest,
   validateEndShift,

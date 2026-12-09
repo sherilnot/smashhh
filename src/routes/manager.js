@@ -4,7 +4,7 @@ const path = require('path');
 const multer = require('multer');
 const { requireAuth, roleGuard } = require('../middleware/auth');
 const { getPendingRequests, confirmBooking, rejectBooking } = require('../services/confirmationService');
-const { endShift } = require('../services/shiftService');
+const { endShift, sameDayShift, sameDayMessage } = require('../services/shiftService');
 const { pool } = require('../config/database');
 const { getRosterWeek, validateRosterRequest, isWithinNavigationBounds, getRoster } = require('../services/rosterService');
 const { generateTimesheet, submitTimesheet, confirmTimesheet } = require('../services/timesheetService');
@@ -268,11 +268,21 @@ router.post('/confirm-all', notifyOnSuccess('shifts:changed', ['employee', 'stor
   if (!Array.isArray(bookingIds)) bookingIds = [bookingIds];
   
   const approved = [];
+  const errors = [];
   for (const id of bookingIds) {
     const result = await confirmBooking(req.user.userId, req.user.userRole, id);
     if (result.success) approved.push(id);
+    else if (result.error) errors.push(result.error);
   }
   notifyShiftsApproved(approved); // one phone notification per employee
+  if (errors.length) {
+    // e.g. two requests on the same day: the first is approved, the rest are explained
+    const { hasManagedStore, requests } = await getPendingRequests(req.user.userId);
+    return res.render('manager/pending', {
+      user: req.user, hasManagedStore, requests,
+      error: `${approved.length} approved. Not approved: ${[...new Set(errors)].join(' ')}`
+    });
+  }
   return res.redirect('/manager/pending');
 });
 
@@ -813,51 +823,65 @@ router.post('/roster/assign', notifyOnSuccess('roster:updated', ['employee', 'st
     // bookShift()/applyDecision() already do, so a manager can never assign
     // more employees to a shift than its capacity allows.
     let assignedBookingId = null;
+    let blocked = null;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT id FROM shifts WHERE id = $1 FOR UPDATE', [targetShiftId]);
+      // Lock the employee too, so two quick assigns can't both pass the one-shift-a-day check
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['shift-day:' + employeeId]);
 
-      const capRes = await client.query(
-        `SELECT capacity FROM shifts WHERE id = $1`,
-        [targetShiftId]
-      );
-      const capacity = capRes.rows[0]?.capacity ?? 0;
-
-      const dupRes = await client.query(
-        `SELECT id, booking_status FROM shift_bookings
-         WHERE shift_id = $1 AND employee_id = $2 AND booking_status IN ('pending', 'confirmed')`,
-        [targetShiftId, employeeId]
-      );
-
-      const countRes = await client.query(
-        `SELECT COUNT(*) AS count FROM shift_bookings
-         WHERE shift_id = $1 AND booking_status IN ('pending', 'confirmed')`,
-        [targetShiftId]
-      );
-      const occupied = parseInt(countRes.rows[0].count);
-
-      if (dupRes.rows.length > 0 && dupRes.rows[0].booking_status === 'pending') {
-        // Assigning someone who asked for this shift approves their request
-        await client.query(
-          `UPDATE shift_bookings
-           SET booking_status = 'confirmed', decided_by_manager_id = $2, decided_at = CURRENT_TIMESTAMP
-           WHERE id = $1`,
-          [dupRes.rows[0].id, req.user.userId]
-        );
-        assignedBookingId = dupRes.rows[0].id;
-      } else if (dupRes.rows.length === 0 && occupied < capacity) {
-        const ins = await client.query(
-          `INSERT INTO shift_bookings (shift_id, employee_id, booking_status, assigned_by)
-           VALUES ($1, $2, 'confirmed', $3)
-           ON CONFLICT DO NOTHING
-           RETURNING id`,
-          [targetShiftId, employeeId, req.user.userId]
-        );
-        if (ins.rows[0]) assignedBookingId = ins.rows[0].id;
+      // One shift per person per day
+      const other = await sameDayShift(client, employeeId, targetShiftId);
+      if (other) {
+        const nameRes = await client.query('SELECT first_name, last_name FROM users WHERE id = $1', [employeeId]);
+        const n = nameRes.rows[0];
+        blocked = sameDayMessage(n ? `${n.first_name} ${n.last_name || ''}`.trim() : '', other);
+        await client.query('ROLLBACK');
       }
 
-      await client.query('COMMIT');
+      if (!blocked) {
+        const capRes = await client.query(
+          `SELECT capacity FROM shifts WHERE id = $1`,
+          [targetShiftId]
+        );
+        const capacity = capRes.rows[0]?.capacity ?? 0;
+
+        const dupRes = await client.query(
+          `SELECT id, booking_status FROM shift_bookings
+           WHERE shift_id = $1 AND employee_id = $2 AND booking_status IN ('pending', 'confirmed')`,
+          [targetShiftId, employeeId]
+        );
+
+        const countRes = await client.query(
+          `SELECT COUNT(*) AS count FROM shift_bookings
+           WHERE shift_id = $1 AND booking_status IN ('pending', 'confirmed')`,
+          [targetShiftId]
+        );
+        const occupied = parseInt(countRes.rows[0].count);
+
+        if (dupRes.rows.length > 0 && dupRes.rows[0].booking_status === 'pending') {
+          // Assigning someone who asked for this shift approves their request
+          await client.query(
+            `UPDATE shift_bookings
+             SET booking_status = 'confirmed', decided_by_manager_id = $2, decided_at = CURRENT_TIMESTAMP
+             WHERE id = $1`,
+            [dupRes.rows[0].id, req.user.userId]
+          );
+          assignedBookingId = dupRes.rows[0].id;
+        } else if (dupRes.rows.length === 0 && occupied < capacity) {
+          const ins = await client.query(
+            `INSERT INTO shift_bookings (shift_id, employee_id, booking_status, assigned_by)
+             VALUES ($1, $2, 'confirmed', $3)
+             ON CONFLICT DO NOTHING
+             RETURNING id`,
+            [targetShiftId, employeeId, req.user.userId]
+          );
+          if (ins.rows[0]) assignedBookingId = ins.rows[0].id;
+        }
+
+        await client.query('COMMIT');
+      }
     } catch (txErr) {
       await client.query('ROLLBACK');
       throw txErr;
@@ -865,6 +889,9 @@ router.post('/roster/assign', notifyOnSuccess('roster:updated', ['employee', 'st
       client.release();
     }
 
+    if (blocked) {
+      return res.redirect(`/manager/roster?date=${weekStart || ''}&edit=1&error=${encodeURIComponent(blocked)}`);
+    }
     if (assignedBookingId) notifyShiftsApproved([assignedBookingId]); // tell the employee
 
     res.redirect(`/manager/roster?date=${weekStart || ''}&edit=1`);

@@ -1,4 +1,5 @@
 const { pool } = require('../config/database');
+const { sameDayShift } = require('./shiftService');
 
 /**
  * Priority Service
@@ -121,6 +122,8 @@ async function autoFillRoster(managerId, storeId, weekStart, weekEnd) {
     for (const emp of employees) {
       if (filled >= spotsLeft) break;
       if (existingEmployees.has(emp.id)) continue;
+      // One shift per person per day (includes shifts auto-fill just gave them)
+      if (await sameDayShift(pool, emp.id, shift.id)) continue;
 
       // Bug 18 fix: only count this as a real assignment if the insert
       // actually happened. RETURNING lets us tell a genuine insert apart

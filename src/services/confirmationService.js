@@ -1,5 +1,6 @@
 const { pool } = require('../config/database');
 const { managerOwnsBooking } = require('./storeAssignmentService');
+const { sameDayShift, sameDayMessage } = require('./shiftService');
 
 /**
  * Confirmation Service (Confirmation_Service)
@@ -202,7 +203,7 @@ async function applyDecision(action, managerId, managerRole, bookingId) {
 
     // Resolve the booking and its owning shift.
     const bookingRes = await client.query(
-      `SELECT sb.booking_status, sb.shift_id, s.capacity
+      `SELECT sb.booking_status, sb.shift_id, sb.employee_id, s.capacity
        FROM shift_bookings sb
        JOIN shifts s ON s.id = sb.shift_id
        WHERE sb.id = $1`,
@@ -236,6 +237,18 @@ async function applyDecision(action, managerId, managerRole, bookingId) {
     if (!validation.valid) {
       await client.query('ROLLBACK');
       return { success: false, error: validation.error };
+    }
+
+    // One shift per person per day: don't approve a second shift that day
+    if (action === 'confirm') {
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['shift-day:' + booking.employee_id]);
+      const other = await sameDayShift(client, booking.employee_id, booking.shift_id);
+      if (other) {
+        const nameRes = await client.query('SELECT first_name, last_name FROM users WHERE id = $1', [booking.employee_id]);
+        const n = nameRes.rows[0];
+        await client.query('ROLLBACK');
+        return { success: false, error: sameDayMessage(n ? `${n.first_name} ${n.last_name || ''}`.trim() : '', other) };
+      }
     }
 
     // 5.1/6.1, 5.2/6.2: apply the status transition and record the decision

@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
@@ -2252,6 +2253,8 @@ router.get('/temporary-assignments', async (req, res) => {
       outgoing,
       employees,
       shifts,
+      shiftTypes: Object.values(shiftMap),
+      weekOptions: temporaryWeekOptions(),
       customDayMin: toYmd(now),
       customDayMax: toYmd(lastDay),
       error: req.query.error || null,
@@ -2265,6 +2268,8 @@ router.get('/temporary-assignments', async (req, res) => {
       outgoing: [],
       employees: [],
       shifts: [],
+      shiftTypes: [],
+      weekOptions: [],
       error: 'Failed to load page',
       success: null
     });
@@ -2334,11 +2339,164 @@ async function temporaryAssignmentInfo({ assignmentId, employeeId, shiftId }) {
   };
 }
 
+// ─── Temporary assignments for a whole week ──────────────────────────────────
+// Each ticked day becomes its own request (and its own shift once approved);
+// they share a batch_id so the week can be approved, declined or cancelled at once.
+
+const WEEK_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const HHMM = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+/** The Mondays a week request can be for: this week, next week and the one after. */
+function temporaryWeekOptions() {
+  const now = new Date();
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const fmt = d => d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+  return [0, 1, 2].map(i => {
+    const start = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i * 7);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    const name = i === 0 ? 'This week' : i === 1 ? 'Next week' : 'Week after';
+    return { value: toYmd(start), label: `${name} · ${fmt(start)} – ${fmt(end)}` };
+  });
+}
+
+async function createTemporaryWeek(req, res, fail) {
+  const { employeeId, notes, weekStart, weekShift, weekCustomStart, weekCustomEnd } = req.body;
+  let days = req.body['days[]'] || req.body.days || [];
+  if (!Array.isArray(days)) days = [days];
+  days = [...new Set(days.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort((a, b) => a - b);
+
+  if (!employeeId) return fail('Choose an employee');
+  if (!temporaryWeekOptions().some(o => o.value === weekStart)) return fail('Choose the week');
+  if (!days.length) return fail('Tick at least one day');
+  const storeId = await managerStoreId(req.user.userId);
+  if (!storeId) return fail('Manager has no store assignment');
+
+  // The shift for every day: a standard one, or custom times
+  let startH, startM, endLabel, customStart, customEnd;
+  if (weekShift === 'custom') {
+    const s = HHMM.exec(weekCustomStart || ''), e = HHMM.exec(weekCustomEnd || '');
+    if (!s || !e) return fail('Enter a start and end time for the custom shift');
+    if (weekCustomEnd <= weekCustomStart) return fail('The custom shift must end after it starts');
+    [startH, startM] = [+s[1], +s[2]];
+    customStart = weekCustomStart; customEnd = weekCustomEnd;
+    endLabel = `${weekCustomStart}–${weekCustomEnd}`;
+  } else {
+    const st = (await getShiftMap(storeId))[weekShift];
+    if (!st) return fail('Choose a shift');
+    [startH, startM] = [st.startH, st.startM];
+    endLabel = `${st.name} ${st.start}–${st.end}`;
+  }
+
+  const [y, m, d] = weekStart.split('-').map(Number);
+  const batchId = crypto.randomUUID();
+  const created = [], skipped = [];
+  let firstShiftId = null;
+  for (const off of days) {
+    const date = new Date(y, m - 1, d + off);
+    const label = `${WEEK_DAY_NAMES[off]} ${date.getDate()}`;
+    if (new Date(y, m - 1, d + off, startH, startM) <= new Date()) { skipped.push(`${label} (already passed)`); continue; }
+    const shiftId = await findOrCreateStoreShift(storeId, toYmd(date), weekShift, customStart, customEnd);
+    if (!shiftId) { skipped.push(`${label} (invalid shift)`); continue; }
+    const r = await createTemporaryAssignment(req.user.userId, employeeId, shiftId, notes, batchId);
+    if (r.success) { created.push(label); firstShiftId = firstShiftId || shiftId; }
+    else skipped.push(`${label} (${r.sameDay ? 'already working that day' : r.error.toLowerCase()})`);
+  }
+  if (!created.length) return fail(`Nothing was requested: ${skipped.join(', ')}`);
+
+  broadcast('temporary-assignment:created', { roles: ['store_manager'], data: { message: 'Temporary assignment created' } });
+  broadcast('temporary-assignment:created', { roles: ['employee'] });
+
+  const info = await temporaryAssignmentInfo({ employeeId, shiftId: firstShiftId }).catch(() => null);
+  const span = created.length === 1 ? created[0] : `${created[0]} – ${created[created.length - 1]}`;
+  if (info) {
+    notifyStaff({
+      roles: ['store_manager'],
+      storeId: info.fromStoreId,
+      exceptUserId: req.user.userId,
+      title: `Temporary staff request – ${info.fromStore}`,
+      message: `${info.toStore} is asking for ${info.name} for ${created.length} day${created.length > 1 ? 's' : ''} (${span}), ${endLabel}. Approve or decline.`,
+      urlByRole: { store_manager: '/manager/temporary-assignments' }
+    });
+  }
+  res.redirect('/manager/temporary-assignments?success=' + encodeURIComponent(
+    `Request sent for ${created.length} day${created.length > 1 ? 's' : ''} (${created.join(', ')})` +
+    `${info ? ` to ${info.fromStore}'s manager` : ''}.` + (skipped.length ? ` Not requested: ${skipped.join(', ')}.` : '')));
+}
+
+// Approve, decline or cancel every remaining day of a week request
+router.post('/temporary-assignments/batch/:batchId/:action', async (req, res) => {
+  const back = (key, msg) => res.redirect(`/manager/temporary-assignments?${key}=` + encodeURIComponent(msg));
+  try {
+    const { batchId, action } = req.params;
+    if (!/^[0-9a-f-]{36}$/i.test(batchId) || !['approve', 'decline', 'cancel'].includes(action)) return back('error', 'Request not found');
+
+    const itemsRes = await pool.query(
+      `SELECT ta.id, ta.status, s.start_time, sb.booking_status
+       FROM temporary_store_assignments ta
+       JOIN shifts s ON s.id = ta.shift_id
+       LEFT JOIN shift_bookings sb ON sb.id = ta.shift_booking_id
+       WHERE ta.batch_id = $1 ORDER BY s.start_time`,
+      [batchId]
+    );
+    const now = new Date();
+    const targets = itemsRes.rows.filter(r => new Date(r.start_time) > now && (action === 'cancel'
+      ? r.status !== 'declined' && r.booking_status !== 'completed'
+      : r.status === 'pending'));
+    if (!targets.length) return back('error', 'Nothing left to ' + action + ' in this week');
+
+    const info = await temporaryAssignmentInfo({ assignmentId: targets[0].id }).catch(() => null);
+    const fn = { approve: approveTemporaryAssignment, decline: declineTemporaryAssignment, cancel: cancelTemporaryAssignment }[action];
+    const done = [], failed = [];
+    for (const t of targets) {
+      const day = new Date(t.start_time).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric' });
+      const r = await fn(req.user.userId, t.id);
+      if (r.success) done.push(day); else failed.push(`${day} (${r.error})`);
+    }
+    if (!done.length) return back('error', `Nothing changed: ${failed.join(', ')}`);
+
+    const topic = action === 'approve' ? 'temporary-assignment:created' : 'temporary-assignment:cancelled';
+    broadcast(topic, { roles: ['store_manager'], data: { message: `Temporary staff ${action}d` } });
+    broadcast(topic, { roles: ['employee'] });
+
+    const days = `${done.length} day${done.length > 1 ? 's' : ''} (${done.join(', ')})`;
+    if (info) {
+      if (action === 'approve') {
+        notifyStaff({ roles: ['store_manager'], storeId: info.toStoreId,
+          title: `Temporary staff approved – ${info.toStore}`,
+          message: `${info.name} from ${info.fromStore} will work ${days}, ${info.hours}.`,
+          urlByRole: { store_manager: '/manager/temporary-assignments' } });
+        sendPushNotification(info.employeeId, {
+          title: `Temporary shifts at ${info.toStore}`,
+          message: `You're working at ${info.toStore} on ${done.join(', ')}, ${info.hours}. See My Roster.`,
+          data: { url: '/employee/my-roster' }
+        }).catch(e => console.error('[Manager] temp week employee notify failed', e.message));
+      } else if (action === 'decline') {
+        notifyStaff({ roles: ['store_manager'], storeId: info.toStoreId,
+          title: `Temporary staff declined – ${info.toStore}`,
+          message: `${info.fromStore} declined ${info.name} for ${days}.`,
+          urlByRole: { store_manager: '/manager/temporary-assignments' } });
+      } else {
+        notifyStaff({ roles: ['store_manager'], storeId: info.fromStoreId, exceptUserId: req.user.userId,
+          title: `Temporary staff cancelled – ${info.fromStore}`,
+          message: `${info.name} is no longer working at ${info.toStore} on ${done.join(', ')}.`,
+          urlByRole: { store_manager: '/manager/temporary-assignments' } });
+      }
+    }
+    const verb = { approve: 'Approved', decline: 'Declined', cancel: 'Cancelled' }[action];
+    back(failed.length ? 'error' : 'success', `${verb} ${days}.` + (failed.length ? ` Not ${action}d: ${failed.join(', ')}.` : ''));
+  } catch (e) {
+    console.error('[Manager] temporary week action error', e);
+    back('error', 'Failed to update the week');
+  }
+});
+
 router.post('/temporary-assignments/create', async (req, res) => {
   try {
     const { employeeId, notes, shiftMode, customDate, customStart, customEnd } = req.body;
     let { shiftId } = req.body;
     const fail = (msg) => res.redirect('/manager/temporary-assignments?error=' + encodeURIComponent(msg));
+
+    if (shiftMode === 'week') return createTemporaryWeek(req, res, fail);
 
     // Custom time: a day in the next 14 days with a start and end time
     if (shiftMode === 'custom') {

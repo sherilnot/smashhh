@@ -1,4 +1,5 @@
 const { pool } = require('../config/database');
+const { sameDayShift, sameDayMessage } = require('./shiftService');
 
 /**
  * Temporary Assignment Service
@@ -13,9 +14,10 @@ const { pool } = require('../config/database');
  * @param {string} employeeId - Employee being requested
  * @param {string} shiftId - Shift at the manager's store
  * @param {string} notes - Optional reason
+ * @param {string} [batchId] - Shared by the days of one week request
  * @returns {Promise<{success: boolean, assignmentId?: string, error?: string}>}
  */
-async function createTemporaryAssignment(managerId, employeeId, shiftId, notes = null) {
+async function createTemporaryAssignment(managerId, employeeId, shiftId, notes = null, batchId = null) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -97,13 +99,20 @@ async function createTemporaryAssignment(managerId, employeeId, shiftId, notes =
       return { success: false, error: 'This employee has already been requested for this shift' };
     }
 
-    // 8. Record the request; no booking until it's approved
+    // 8. One shift per person per day: not if they're already working that day
+    const other = await sameDayShift(client, employeeId, shiftId);
+    if (other) {
+      await client.query('ROLLBACK');
+      return { success: false, error: sameDayMessage('The employee', other), sameDay: true };
+    }
+
+    // 9. Record the request; no booking until it's approved
     const assignmentRes = await client.query(
       `INSERT INTO temporary_store_assignments
-       (shift_id, employee_id, from_store_id, to_store_id, assigned_by_manager_id, notes, status)
-       VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+       (shift_id, employee_id, from_store_id, to_store_id, assigned_by_manager_id, notes, status, batch_id)
+       VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7)
        RETURNING id`,
-      [shiftId, employeeId, fromStoreId, toStoreId, managerId, notes]
+      [shiftId, employeeId, fromStoreId, toStoreId, managerId, notes, batchId]
     );
 
     await client.query('COMMIT');
@@ -174,6 +183,14 @@ async function approveTemporaryAssignment(managerId, assignmentId) {
     if (clashRes.rows.length > 0) {
       await client.query('ROLLBACK');
       return { success: false, error: 'The employee already has a shift at that time' };
+    }
+
+    // One shift per person per day
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['shift-day:' + request.employee_id]);
+    const sameDay = await sameDayShift(client, request.employee_id, request.shift_id);
+    if (sameDay) {
+      await client.query('ROLLBACK');
+      return { success: false, error: sameDayMessage('The employee', sameDay) };
     }
 
     const countRes = await client.query(
@@ -264,7 +281,7 @@ async function getAssignments(managerId, direction) {
   const otherStore = direction === 'incoming' ? 'ta.from_store_id' : 'ta.to_store_id';
   const result = await pool.query(
     `SELECT
-       ta.id, ta.notes, ta.assigned_at, ta.status, ta.decided_at,
+       ta.id, ta.notes, ta.assigned_at, ta.status, ta.decided_at, ta.batch_id,
        u.id AS employee_id, u.first_name, u.last_name, u.email,
        s.id AS shift_id, s.start_time, s.end_time, s.store_location,
        other_store.name AS ${direction === 'incoming' ? 'from_store_name' : 'to_store_name'},

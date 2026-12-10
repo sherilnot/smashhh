@@ -156,7 +156,33 @@ async function getOrCreateTodayChecklist(managerId) {
 /**
  * Save quantities (auto-save without submitting).
  */
+/**
+ * Checklist quantities are numbers only. Returns the cleaned number as text
+ * ('' for blank), or null if it isn't a number.
+ */
+function cleanQty(v) {
+  const t = String(v == null ? '' : v).trim();
+  if (t === '') return '';
+  return /^\d+(\.\d+)?$/.test(t) && t.length <= 10 ? String(Number(t)) : null;
+}
+
+/** Clean every value of { id: qty }; null if any of them isn't a number. */
+function cleanQtys(map) {
+  const out = {};
+  for (const [k, v] of Object.entries(map || {})) {
+    if (v === undefined) continue;
+    const c = cleanQty(v);
+    if (c === null) return null;
+    out[k] = c;
+  }
+  return out;
+}
+
 async function saveChecklist(managerId, checklistId, quantities, neededQtys = {}) {
+  quantities = cleanQtys(quantities);
+  neededQtys = cleanQtys(neededQtys);
+  if (!quantities || !neededQtys) return { success: false, error: 'Quantities must be numbers only' };
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -227,6 +253,9 @@ async function saveChecklist(managerId, checklistId, quantities, neededQtys = {}
  * Submit checklist to warehouse manager.
  */
 async function submitChecklist(managerId, checklistId, quantities) {
+  quantities = cleanQtys(quantities);
+  if (!quantities) return { success: false, error: 'Quantities must be numbers only' };
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

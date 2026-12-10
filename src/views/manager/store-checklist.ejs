@@ -1,5 +1,10 @@
 <%- include('../partials/header', { title: 'Daily Checklist', role: 'store_manager', active: 'checklist', live: 'checklist:reviewed' }) %>
 
+  <%
+    // Quantities are numbers only; older free-text values ("2 box") show as their number
+    var numVal = function(v) { var m = String(v == null ? '' : v).match(/\d+(\.\d+)?/); return m ? String(Number(m[0])) : '0'; };
+  %>
+
   <h1>Daily Checklist</h1>
 
   <% if (error) { %><div class="error"><%= error %></div><% } %>
@@ -86,16 +91,18 @@
             <span style="font-size:0.75rem; color:var(--muted);"><%= idx + 1 %></span>
             <span style="font-size:0.82rem; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"><%= item.product_name %></span>
             <!-- Needed (editable — remembered for future checklists) -->
-            <input type="text" class="need-input" data-item-id="<%= item.id %>"
-                   value="<%= item.quantity_needed || '0' %>"
+            <input type="text" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" class="need-input" data-item-id="<%= item.id %>"
+                   oninput="numOnly(this)"
+                   value="<%= numVal(item.quantity_needed) %>"
                    onfocus="this.select()"
                    onchange="saveQty(this)"
                    onkeydown="if(event.key==='Enter')this.blur()"
                    title="Standard quantity — remembered for future orders"
                    style="width:100%; text-align:center; padding:0.2rem; border:1.5px solid #cfd8e3; border-radius:5px; font-size:0.82rem; font-weight:600; background:#f4f7fb; color:#455a64;">
             <!-- To bring -->
-            <input type="text" class="bring-input" data-item-id="<%= item.id %>"
-                   value="<%= item.quantity_to_bring || '0' %>"
+            <input type="text" inputmode="decimal" pattern="[0-9]*[.]?[0-9]*" autocomplete="off" class="bring-input" data-item-id="<%= item.id %>"
+                   oninput="numOnly(this)"
+                   value="<%= numVal(item.quantity_to_bring) %>"
                    onfocus="this.select()"
                    onchange="saveQty(this)"
                    onkeydown="if(event.key==='Enter'){this.blur();focusNext(this);}"
@@ -119,7 +126,7 @@
     <form method="POST" action="/manager/store-checklist/submit" id="clForm">
       <input type="hidden" name="checklistId" value="<%= checklist.id %>">
       <% checklist.items.forEach(function(item) { %>
-        <input type="hidden" name="qty_<%= item.id %>" class="hid-qty" data-item-id="<%= item.id %>" value="<%= item.quantity_to_bring || '0' %>">
+        <input type="hidden" name="qty_<%= item.id %>" class="hid-qty" data-item-id="<%= item.id %>" value="<%= numVal(item.quantity_to_bring) %>">
       <% }); %>
       <button type="submit" style="width:100%; padding:0.85rem; font-size:0.95rem; font-weight:700; background:linear-gradient(135deg,#8B6914,#A07D1A); color:white; border:none; border-radius:12px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:0.5rem;">
         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
@@ -151,6 +158,14 @@
           window.location.href = '/manager/store-checklist';
         }, 400);
       }
+    }
+
+    // Quantities are numbers only: digits and one decimal point
+    function numOnly(input) {
+      var v = input.value.replace(/[^0-9.]/g, '');
+      var dot = v.indexOf('.');
+      if (dot !== -1) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, '');
+      if (v !== input.value) input.value = v;
     }
 
     function focusNext(input) {

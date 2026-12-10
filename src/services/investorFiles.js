@@ -53,6 +53,50 @@ function uploadPerSource(keys) {
   });
 }
 
+// Cash photos stay where the cash reports have always kept them
+const CASH_DIR = path.join(__dirname, '../../public/uploads/cash');
+fs.mkdirSync(CASH_DIR, { recursive: true });
+
+const salesUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, file.fieldname === 'photos' ? CASH_DIR : UPLOAD_DIR),
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 6);
+      const prefix = file.fieldname === 'photos' ? 'cash' : 'report';
+      cb(null, `${prefix}-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`);
+    }
+  }),
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (file.fieldname === 'photos') {
+      if (file.mimetype.startsWith('image/')) cb(null, true);
+      else cb(new Error('Cash photos must be pictures'));
+    } else if (ALLOWED.test(file.mimetype)) cb(null, true);
+    else cb(new Error('Attach a photo or a PDF'));
+  }
+});
+
+/**
+ * The Sales Report day form in one go: one optional file per source
+ * (file_eftpos, ...) → req.filesBySource, and up to 5 cash photos → req.cashPhotos.
+ */
+function uploadSalesDay(keys) {
+  const handler = salesUpload.fields(keys.map(k => ({ name: `file_${k}`, maxCount: 1 })).concat([{ name: 'photos', maxCount: 5 }]));
+  return (req, res, next) => handler(req, res, err => {
+    req.filesBySource = {};
+    req.cashPhotos = [];
+    if (err) {
+      req.uploadError = err.code === 'LIMIT_FILE_SIZE' ? 'A file is too big (15 MB max)'
+        : err.code === 'LIMIT_UNEXPECTED_FILE' ? 'Up to 5 cash photos' : (err.message || 'Upload failed');
+      keys.forEach(k => { const f = req.files && req.files[`file_${k}`]; if (f && f[0]) removeFile(f[0].filename); });
+      return next();
+    }
+    keys.forEach(k => { const f = req.files && req.files[`file_${k}`]; if (f && f[0]) req.filesBySource[k] = f[0]; });
+    req.cashPhotos = (req.files && req.files.photos) || [];
+    next();
+  });
+}
+
 function removeFile(name) {
   if (name) fs.unlink(path.join(UPLOAD_DIR, path.basename(name)), () => {});
 }
@@ -74,4 +118,4 @@ async function sendReportFile(req, res) {
   }
 }
 
-module.exports = { UPLOAD_DIR, uploadOne, uploadPerSource, removeFile, sendReportFile };
+module.exports = { UPLOAD_DIR, uploadOne, uploadPerSource, uploadSalesDay, removeFile, sendReportFile };

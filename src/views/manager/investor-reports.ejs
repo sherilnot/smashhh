@@ -61,8 +61,6 @@
     .ir-cash-note { font-size:0.74rem; color:var(--muted); margin:0 0 0.45rem; }
     .ir-cash-notes { width:100%; margin-top:0.5rem; padding:0.5rem 0.6rem; border:1px solid var(--border); border-radius:8px;
                      font-size:0.9rem; background:var(--cream); box-sizing:border-box; }
-    .ir-cash-btn { margin-top:0.6rem; padding:0.75rem; font-size:0.95rem; background:linear-gradient(135deg, #8B6914, #A07D1A);
-                   box-shadow:0 4px 16px rgba(139,105,20,0.25); }
     .ir-h2 { font-size:1rem; margin:1.75rem 0 0.6rem; color:var(--ink); }
   </style>
 
@@ -72,8 +70,7 @@
   </p>
 
   <% if (error) { %><div class="error"><%= error %></div><% } %>
-  <% if (success === 'saved') { %><div class="msg">Saved for <%= dayLabel(day) %></div><% } %>
-  <% if (success === 'cash') { %><div class="msg">Cash report sent for <%= dayLabel(day) %></div><% } %>
+  <% if (success === 'saved') { %><div class="msg">Sent for <%= dayLabel(day) %></div><% } %>
   <% if (success === 'deleted') { %><div class="msg">Total deleted</div><% } %>
   <% if (success === 'file-removed') { %><div class="msg">Attachment removed</div><% } %>
 
@@ -89,43 +86,44 @@
     <a class="ir-day-btn<%= nextDay > today ? ' off' : '' %>" href="<%= nextDay > today ? '#' : dayUrl(nextDay) %>" aria-label="Next day"><i data-lucide="chevron-right" class="ico"></i></a>
   </div>
 
-  <!-- Cash: its own form (amount + photos go to payroll as a cash report for this day) -->
-  <form id="cash" class="ir-src" method="POST" action="/manager/cash/submit" enctype="multipart/form-data" data-upload>
+  <!-- The whole day on one form: cash, EFTPOS, Uber and DoorDash, sent with one button -->
+  <form method="POST" action="/manager/investor-reports/save?day=<%= day %>" enctype="multipart/form-data" data-upload>
     <input type="hidden" name="date" value="<%= day %>">
-    <div class="ir-src-head">
-      <i data-lucide="banknote" class="ico"></i>Cash
-      <% if (dayCash && dayCash.items.length) { %><span class="saved">Sent <span class="ir-cash-val"><%= money(dayCash.total) %></span></span><% } %>
-    </div>
-    <% if (dayCash && dayCash.items.length) { %>
-      <div class="ir-cash-list">
-        <% dayCash.items.forEach(function(c) { %>
-          <div class="ir-cash-item">
-            <strong><%= money(c.amount) %></strong>
-            <span><%= c.photos %> photo<%= c.photos === 1 ? '' : 's' %><%= c.notes ? ' · ' + c.notes : '' %></span>
-            <em class="<%= c.status === 'reviewed' ? 'ok' : '' %>"><%= c.status === 'reviewed' ? 'Reviewed' : 'Sent' %></em>
-          </div>
-        <% }); %>
-      </div>
-      <div class="ir-cash-note">Add another only if there was more cash for this day.</div>
-    <% } %>
-    <div class="ir-amount">
-      <span>$</span>
-      <input type="number" name="amount" step="0.01" min="0" inputmode="decimal" placeholder="0.00" required aria-label="Cash amount">
-    </div>
-    <div class="ir-src-foot">
-      <input type="file" id="cash_photos" name="photos" accept="image/*" multiple required style="position:absolute; width:1px; height:1px; opacity:0;"
-             onchange="document.getElementById('fn_cash').textContent = this.files.length ? this.files.length + ' photo' + (this.files.length > 1 ? 's' : '') : ''">
-      <button type="button" class="ir-file-btn" onclick="document.getElementById('cash_photos').click()">
-        <i data-lucide="camera" class="ico"></i>Add photos (max 5)
-      </button>
-      <span class="ir-file-name" id="fn_cash"></span>
-    </div>
-    <input type="text" name="notes" placeholder="Note (optional)" class="ir-cash-notes" aria-label="Cash note">
-    <button type="submit" class="ir-submit ir-cash-btn">Send cash report</button>
-  </form>
 
-  <form method="POST" action="/manager/investor-reports/save?day=<%= day %>" enctype="multipart/form-data" data-upload style="margin-top:0.6rem;">
-    <input type="hidden" name="date" value="<%= day %>">
+    <% var cashSent = dayCash && dayCash.items.length; %>
+    <div id="cash" class="ir-src">
+      <div class="ir-src-head">
+        <i data-lucide="banknote" class="ico"></i>Cash
+        <% if (cashSent) { %><span class="saved">Sent</span><% } %>
+      </div>
+      <% if (cashSent) { %>
+        <div class="ir-cash-list">
+          <% dayCash.items.forEach(function(c) { %>
+            <div class="ir-cash-item">
+              <strong><%= money(c.amount) %></strong>
+              <span><%= c.photos %> photo<%= c.photos === 1 ? '' : 's' %><%= c.notes ? ' · ' + c.notes : '' %></span>
+              <em class="<%= c.status === 'reviewed' ? 'ok' : '' %>"><%= c.status === 'reviewed' ? 'Reviewed' : 'Sent' %></em>
+            </div>
+          <% }); %>
+        </div>
+        <div class="ir-cash-note" style="margin:0;">Cash for this day has been sent to payroll.</div>
+      <% } else { %>
+        <div class="ir-amount">
+          <span>$</span>
+          <input type="number" name="cash" step="0.01" min="0" inputmode="decimal" placeholder="0.00" aria-label="Cash amount">
+        </div>
+        <div class="ir-src-foot">
+          <input type="file" id="cash_photos" name="photos" accept="image/*" multiple style="display:none;"
+                 onchange="if (this.files.length > 5) { alert('Up to 5 photos'); this.value = ''; } document.getElementById('fn_cash').textContent = this.files.length ? this.files.length + ' photo' + (this.files.length > 1 ? 's' : '') : ''">
+          <button type="button" class="ir-file-btn" onclick="document.getElementById('cash_photos').click()">
+            <i data-lucide="camera" class="ico"></i>Cash photos (max 5)
+          </button>
+          <span class="ir-file-name" id="fn_cash"></span>
+        </div>
+        <input type="text" name="cash_notes" placeholder="Cash note (optional)" class="ir-cash-notes" aria-label="Cash note">
+      <% } %>
+    </div>
+
     <% sources.forEach(function(s) { var e = entries[s.key]; %>
       <div class="ir-src">
         <div class="ir-src-head">
@@ -156,7 +154,8 @@
         </div>
       </div>
     <% }); %>
-    <button type="submit" class="ir-submit">Save</button>
+    <button type="submit" class="ir-submit">Send</button>
+    <div class="ir-cash-note" style="text-align:center; margin-top:0.4rem;">Sends cash and the day's totals to payroll and your partner.</div>
   </form>
 
   <% if (data) { %>

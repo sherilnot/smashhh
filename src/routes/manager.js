@@ -122,26 +122,7 @@ async function getRecentInvoicesForManager(managerId) {
   }
 }
 
-// Multer config for cash photo uploads
-const cashStorage = multer.diskStorage({
-  destination: path.join(__dirname, '../../public/uploads/cash'),
-  filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    const ext = path.extname(file.originalname);
-    cb(null, 'cash-' + uniqueSuffix + ext);
-  }
-});
-const cashUpload = multer({
-  storage: cashStorage,
-  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB per file
-  fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
-      cb(null, true);
-    } else {
-      cb(new Error('Only image files are allowed'), false);
-    }
-  }
-});
+// Cash photos are uploaded with the Sales Report day (investorFiles.uploadSalesDay)
 
 const router = express.Router();
 router.use(requireAuth, roleGuard('store_manager'));
@@ -1949,42 +1930,7 @@ router.get('/received-invoice/download', async (req, res) => {
 // The old Cash Report page now lives on the Sales Report
 router.get('/cash', (req, res) => res.redirect('/manager/investor-reports'));
 
-const cashPhotos = cashUpload.array('photos', 5);
-router.post('/cash/submit', (req, res, next) => cashPhotos(req, res, err => {
-  if (err) req.uploadError = err.code === 'LIMIT_FILE_SIZE' ? 'A photo is too big (10 MB max)' : (err.message || 'Upload failed');
-  next();
-}), async (req, res) => {
-  const day = investor.isYmd(req.body && req.body.date) && req.body.date <= investor.today() ? req.body.date : investor.today();
-  const back = q => res.redirect(`/manager/investor-reports?day=${day}&view=week&date=${day}&${q}#cash`);
-  const fail = msg => back('error=' + encodeURIComponent(msg));
-  try {
-    if (req.uploadError) return fail(req.uploadError);
-    const parsedAmount = parseFloat(req.body.amount);
-    if (isNaN(parsedAmount) || parsedAmount < 0) return fail('Please enter a valid cash amount');
-    if (!req.files || req.files.length === 0) return fail('Please add at least one photo of the cash');
-
-    const result = await createCashSubmission(req.user.userId, parsedAmount, req.body.notes, req.files, day);
-    if (!result.success) return fail(result.error);
-
-    // Nudge payroll, operations and the partner
-    broadcast('cash:submitted', {
-      roles: ['receiving_manager', 'operation_manager', 'investor'],
-      data: { message: 'New cash report received' }
-    });
-    broadcast('investor:updated', { roles: ['investor', 'store_manager', 'receiving_manager'], data: {} });
-    notifyFromUser(req.user.userId, {
-      roles: ['receiving_manager', 'operation_manager'],
-      title: a => `New cash report – ${a.storeName}`,
-      message: a => `${a.storeName} submitted a cash report of $${parsedAmount.toFixed(2)}.`,
-      urlByRole: { receiving_manager: '/receiving-manager/investor-reports', operation_manager: '/operation-manager/cash' }
-    });
-
-    back('success=cash');
-  } catch (e) {
-    console.error('[Manager] cash submit error', e);
-    fail('Failed to send the cash report');
-  }
-});
+// Cash is sent with the rest of the day from the Sales Report (POST /investor-reports/save)
 
 // ─── Maintenance Reports ────────────────────────────────────────────────────────
 
@@ -2177,15 +2123,63 @@ const backToDay = (req, extra) => {
   return '/manager/investor-reports?' + (day ? 'day=' + day + '&' : '') + extra;
 };
 
-router.post('/investor-reports/save', investorFiles.uploadPerSource(investor.SOURCES.map(s => s.key)), INVESTOR_NOTIFY,
+// The whole day in one go: cash (amount + photos), EFTPOS, Uber and DoorDash.
+// Everything is checked first, so a mistake anywhere saves nothing.
+router.post('/investor-reports/save', investorFiles.uploadSalesDay(investor.SOURCES.map(s => s.key)), INVESTOR_NOTIFY,
   async (req, res) => {
-    if (req.uploadError) return res.redirect(backToDay(req, 'error=' + encodeURIComponent(req.uploadError)));
-    const result = await investor.saveDay(req.user.userId, req.body, req.filesBySource);
-    // Files replaced by new ones, and uploads that didn't end up saved
-    const uploaded = Object.values(req.filesBySource).map(f => f.filename);
-    (await investor.unusedFiles([...uploaded, ...(result.oldFiles || [])])).forEach(investorFiles.removeFile);
-    if (!result.success) return res.redirect(backToDay(req, 'error=' + encodeURIComponent(result.error)));
-    res.redirect(backToDay(req, 'success=saved'));
+    const fail = msg => res.redirect(backToDay(req, 'error=' + encodeURIComponent(msg)));
+    const dropUploads = async (extra = []) => {
+      const uploaded = Object.values(req.filesBySource || {}).map(f => f.filename);
+      (await investor.unusedFiles([...uploaded, ...extra])).forEach(investorFiles.removeFile);
+    };
+    try {
+      if (req.uploadError) return fail(req.uploadError);
+      const day = req.body.date;
+      if (!investor.isYmd(day)) { await dropUploads(); return fail('Choose the date'); }
+      if (day > investor.today()) { await dropUploads(); return fail("You can't enter a day that hasn't happened yet"); }
+      const store = await investor.managerStore(req.user.userId);
+      if (!store) { await dropUploads(); return fail('Your login is not linked to a shop'); }
+
+      // Cash: once per day, with at least one photo
+      const cashText = String(req.body.cash == null ? '' : req.body.cash).trim();
+      const photos = req.cashPhotos || [];
+      let cashAmount = null;
+      if (cashText !== '' || photos.length) {
+        const dayCash = await investor.getDayCash(store.id, day);
+        if (dayCash.items.length) { await dropUploads(); return fail('Cash for this day has already been sent'); }
+        cashAmount = Number(cashText);
+        if (cashText === '' || isNaN(cashAmount) || cashAmount < 0) { await dropUploads(); return fail('Enter the cash amount'); }
+        if (!photos.length) { await dropUploads(); return fail('Add at least one photo of the cash'); }
+      }
+
+      const anySource = investor.SOURCES.some(s => String(req.body[s.key] == null ? '' : req.body[s.key]).trim() !== '' || req.filesBySource[s.key]);
+      if (!anySource && cashAmount === null) return fail('Enter at least one amount');
+
+      if (anySource) {
+        const result = await investor.saveDay(req.user.userId, req.body, req.filesBySource);
+        await dropUploads(result.oldFiles || []);
+        if (!result.success) return fail(result.error);
+      }
+
+      if (cashAmount !== null) {
+        const r = await createCashSubmission(req.user.userId, cashAmount, req.body.cash_notes, photos, day);
+        if (!r.success) return fail(anySource ? `Totals saved, but the cash report failed: ${r.error}` : r.error);
+        broadcast('cash:submitted', {
+          roles: ['receiving_manager', 'operation_manager', 'investor'],
+          data: { message: 'New cash report received' }
+        });
+        notifyFromUser(req.user.userId, {
+          roles: ['receiving_manager', 'operation_manager'],
+          title: a => `New cash report – ${a.storeName}`,
+          message: a => `${a.storeName} submitted a cash report of $${cashAmount.toFixed(2)}.`,
+          urlByRole: { receiving_manager: '/receiving-manager/investor-reports', operation_manager: '/operation-manager/cash' }
+        });
+      }
+      res.redirect(backToDay(req, 'success=saved'));
+    } catch (e) {
+      console.error('[Manager] sales report save error', e);
+      fail('Failed to send. Please try again.');
+    }
   });
 
 router.post('/investor-reports/:id/delete', INVESTOR_NOTIFY, async (req, res) => {

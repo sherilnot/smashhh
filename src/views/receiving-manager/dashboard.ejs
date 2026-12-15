@@ -1,0 +1,73 @@
+<%- include('../partials/header', { title: 'Payroll Dashboard', role: 'receiving_manager', active: 'dashboard', live: 'timesheet:submitted,cash:submitted,investor:updated,expense:updated' }) %>
+<%- include('../partials/dash-styles') %>
+
+  <h1>Payroll</h1>
+
+  <% if (error) { %><div class="error"><%= error %></div><% } %>
+  <% if (dash) {
+       var money = function(n) { return '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 }); };
+       var dayLabel = function(d) { var p = d.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }); };
+       var phDays = Object.keys(dash.holidays).sort();
+  %>
+    <div class="db-grid">
+      <a class="db-card <%= dash.timesheetsWaiting ? 'alert' : 'ok' %>" href="/receiving-manager/timesheets">
+        <div class="k">Timesheets to check</div>
+        <div class="v"><%= dash.timesheetsWaiting %></div>
+        <div class="s">submitted, not confirmed</div>
+      </a>
+      <a class="db-card" href="/receiving-manager/wages-weekly?date=<%= dash.lastWeek.from %>">
+        <div class="k">Last week's wages</div>
+        <div class="v"><%= money(dash.lastWeekWages.pay) %></div>
+        <div class="s"><%= dash.lastWeekWages.hours.toFixed(1) %>h · <%= dayLabel(dash.lastWeek.from) %> – <%= dayLabel(dash.lastWeek.to) %></div>
+      </a>
+      <a class="db-card" href="/receiving-manager/payslips">
+        <div class="k">Last week's payslips</div>
+        <div class="v"><%= dash.payslipsLastWeek.sent %> sent</div>
+        <div class="s"><%= dash.payslipsLastWeek.drafts ? dash.payslipsLastWeek.drafts + ' draft' + (dash.payslipsLastWeek.drafts > 1 ? 's' : '') + ' to send' : 'no drafts waiting' %></div>
+      </a>
+      <a class="db-card" href="/receiving-manager/investor-reports?view=week">
+        <div class="k">Cash this week</div>
+        <div class="v"><%= money(dash.cashThisWeek.total) %></div>
+        <div class="s"><%= dash.cashThisWeek.count %> cash report<%= dash.cashThisWeek.count === 1 ? '' : 's' %></div>
+      </a>
+      <a class="db-card" href="/receiving-manager/expenses">
+        <div class="k">Shop expenses this month</div>
+        <div class="v"><%= money(dash.expensesThisMonth.total) %></div>
+        <div class="s"><%= dash.expensesThisMonth.count %> entr<%= dash.expensesThisMonth.count === 1 ? 'y' : 'ies' %></div>
+      </a>
+    </div>
+
+    <h2 class="db-h2">Public holidays (this week and next)</h2>
+    <div class="db-list">
+      <% if (!phDays.length) { %>
+        <a class="db-row" href="/receiving-manager/wages-weekly"><span class="grow">None ticked<small>Tick a public holiday on Weekly Wages to pay it at 1.5× or 2×</small></span><i data-lucide="chevron-right" class="ico"></i></a>
+      <% } %>
+      <% phDays.forEach(function(d) { %>
+        <a class="db-row" href="/receiving-manager/wages-weekly?date=<%= d %>"><span class="grow"><%= dayLabel(d) %></span><span class="db-pill ph"><%= dash.holidays[d] %>× pay</span></a>
+      <% }); %>
+    </div>
+
+    <h2 class="db-h2">Latest timesheets</h2>
+    <div class="db-list">
+      <% if (!dash.latestTimesheets.length) { %><div class="db-row">No timesheets yet.</div><% } %>
+      <% dash.latestTimesheets.forEach(function(t) { %>
+        <a class="db-row" href="/receiving-manager/timesheets/<%= t.id %>">
+          <span class="grow"><%= t.store_name %><small>Week of <%= dayLabel(t.week_start) %> · <%= parseFloat(t.total_hours).toFixed(1) %>h</small></span>
+          <span class="db-pill <%= t.status === 'submitted' ? 'wait' : 'done' %>"><%= t.status === 'submitted' ? 'To check' : 'Confirmed' %></span>
+        </a>
+      <% }); %>
+    </div>
+
+    <h2 class="db-h2">Go to</h2>
+    <div class="db-links">
+      <a class="db-link" href="/receiving-manager/timesheets"><i data-lucide="file-spreadsheet" class="ico"></i>Timesheets</a>
+      <a class="db-link" href="/receiving-manager/payslips"><i data-lucide="receipt" class="ico"></i>Payslips</a>
+      <a class="db-link" href="/receiving-manager/wages-weekly"><i data-lucide="calendar" class="ico"></i>Weekly Wages</a>
+      <a class="db-link" href="/receiving-manager/wages-monthly"><i data-lucide="calendar-range" class="ico"></i>Monthly Wages</a>
+      <a class="db-link" href="/receiving-manager/wages"><i data-lucide="banknote" class="ico"></i>Rates</a>
+      <a class="db-link" href="/receiving-manager/investor-reports"><i data-lucide="chart-line" class="ico"></i>Sales Report</a>
+      <a class="db-link" href="/receiving-manager/expenses"><i data-lucide="receipt-text" class="ico"></i>Shop Expenses</a>
+    </div>
+  <% } %>
+
+<%- include('../partials/footer') %>

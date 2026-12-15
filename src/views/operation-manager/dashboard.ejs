@@ -1,37 +1,53 @@
 <%- include('../partials/header', { title: 'Operations Dashboard', role: 'operation_manager', active: 'dashboard', live: 'cash:submitted,invoice:submitted,invoice:updated,maintenance:submitted,timesheet:submitted' }) %>
+<%- include('../partials/dash-styles') %>
 
   <h1>Operations</h1>
 
-  <!-- Stats -->
-  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.75rem; margin-bottom: 1.5rem;">
-    <a href="/operation-manager/invoices" style="background: linear-gradient(135deg, #1a1a1a, #2a1507); border-radius: 14px; padding: 1.1rem; color: white; text-decoration: none; display: block;">
-      <div style="font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.5px; color: rgba(255,255,255,0.6); margin-bottom: 0.3rem;">Invoices</div>
-      <div style="font-size: 1.3rem; font-weight: 800; color: #f4a300;">View →</div>
-    </a>
-    <a href="/operation-manager/cash" style="background: linear-gradient(135deg, #1a1a1a, #2a1507); border-radius: 14px; padding: 1.1rem; color: white; text-decoration: none; display: block;">
-      <div style="font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.5px; color: rgba(255,255,255,0.6); margin-bottom: 0.3rem;">Cash Reports</div>
-      <div style="font-size: 1.3rem; font-weight: 800; color: #81c784;">View →</div>
-    </a>
-    <a href="/operation-manager/maintenance" style="background: linear-gradient(135deg, #1a1a1a, #2a1507); border-radius: 14px; padding: 1.1rem; color: white; text-decoration: none; display: block;">
-      <div style="font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.5px; color: rgba(255,255,255,0.6); margin-bottom: 0.3rem;">Maintenance</div>
-      <div style="font-size: 1.3rem; font-weight: 800; color: #ff7043;">View →</div>
-    </a>
-  </div>
+  <% if (error) { %><div class="error"><%= error %></div><% } %>
+  <% if (dash) {
+       var money = function(n) { return '$' + Number(n || 0).toLocaleString('en-AU', { maximumFractionDigits: 0 }); };
+       var sentToday = dash.storesToday.filter(function(s) { return s.sent; }).length;
+  %>
+    <div class="db-grid">
+      <a class="db-card <%= sentToday < dash.storesToday.length ? 'alert' : 'ok' %>" href="/operation-manager/invoices">
+        <div class="k">Invoices today</div>
+        <div class="v"><%= sentToday %> / <%= dash.storesToday.length %></div>
+        <div class="s"><%= dash.invoicesThisWeek %> this week</div>
+      </a>
+      <a class="db-card" href="/operation-manager/cash">
+        <div class="k">Cash this week</div>
+        <div class="v"><%= money(dash.cashThisWeek.total) %></div>
+        <div class="s"><%= dash.cashThisWeek.count %> cash report<%= dash.cashThisWeek.count === 1 ? '' : 's' %></div>
+      </a>
+      <a class="db-card <%= dash.maintenanceOpen ? 'alert' : 'ok' %>" href="/operation-manager/maintenance">
+        <div class="k">Maintenance to review</div>
+        <div class="v"><%= dash.maintenanceOpen %></div>
+        <div class="s">open reports</div>
+      </a>
+      <a class="db-card <%= dash.timesheetsWaiting ? 'alert' : 'ok' %>" href="/operation-manager/timesheets">
+        <div class="k">Timesheets</div>
+        <div class="v"><%= dash.timesheetsWaiting %></div>
+        <div class="s">submitted, not confirmed</div>
+      </a>
+    </div>
 
-  <!-- Quick Nav -->
-  <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.6rem;">
-    <a href="/operation-manager/invoices" style="display: flex; flex-direction: column; align-items: center; gap: 0.4rem; padding: 1rem; background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; text-decoration: none; color: var(--ink);">
-      <span style="font-size: 1.8rem;">🧾</span>
-      <span style="font-weight: 600; font-size: 0.8rem;">Invoices</span>
-    </a>
-    <a href="/operation-manager/cash" style="display: flex; flex-direction: column; align-items: center; gap: 0.4rem; padding: 1rem; background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; text-decoration: none; color: var(--ink);">
-      <span style="font-size: 1.8rem;">💰</span>
-      <span style="font-weight: 600; font-size: 0.8rem;">Cash</span>
-    </a>
-    <a href="/operation-manager/maintenance" style="display: flex; flex-direction: column; align-items: center; gap: 0.4rem; padding: 1rem; background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; text-decoration: none; color: var(--ink);">
-      <span style="font-size: 1.8rem;">🔧</span>
-      <span style="font-weight: 600; font-size: 0.8rem;">Maintenance</span>
-    </a>
-  </div>
+    <h2 class="db-h2">Today's invoices by shop</h2>
+    <div class="db-list">
+      <% dash.storesToday.forEach(function(s) { %>
+        <a class="db-row" href="/operation-manager/invoices">
+          <span class="grow"><%= s.name %></span>
+          <span class="db-pill <%= s.sent ? 'done' : 'wait' %>"><%= s.sent ? 'Sent' : 'Not sent yet' %></span>
+        </a>
+      <% }); %>
+    </div>
+
+    <h2 class="db-h2">Go to</h2>
+    <div class="db-links">
+      <a class="db-link" href="/operation-manager/invoices"><i data-lucide="package-check" class="ico"></i>Invoices</a>
+      <a class="db-link" href="/operation-manager/cash"><i data-lucide="banknote" class="ico"></i>Cash Reports</a>
+      <a class="db-link" href="/operation-manager/maintenance"><i data-lucide="wrench" class="ico"></i>Maintenance</a>
+      <a class="db-link" href="/operation-manager/timesheets"><i data-lucide="file-spreadsheet" class="ico"></i>Timesheets</a>
+    </div>
+  <% } %>
 
 <%- include('../partials/footer') %>

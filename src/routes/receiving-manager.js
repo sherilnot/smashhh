@@ -1,5 +1,6 @@
 const express = require('express');
 const { getHolidays, setHolidays, MULTIPLIERS: HOLIDAY_MULTIPLIERS } = require('../services/holidayService');
+const { payrollDashboard } = require('../services/dashboardService');
 const { requireAuth, roleGuard } = require('../middleware/auth');
 const { getSubmittedTimesheets, getTimesheetDetail } = require('../services/timesheetService');
 const { pool } = require('../config/database');
@@ -24,16 +25,11 @@ router.use(requireAuth, roleGuard('receiving_manager'));
 // Dashboard — redirect to latest timesheet
 router.get('/dashboard', async (req, res) => {
   try {
-    // Find the most recent submitted timesheet and go directly to it
-    const latest = await pool.query(
-      `SELECT id FROM timesheets ORDER BY submitted_at DESC LIMIT 1`
-    );
-    if (latest.rows.length > 0) {
-      return res.redirect(`/receiving-manager/timesheets/${latest.rows[0].id}`);
-    }
-    res.redirect('/receiving-manager/timesheets');
+    const dash = await payrollDashboard();
+    res.render('receiving-manager/dashboard', { user: req.user, dash, error: null });
   } catch (e) {
-    res.redirect('/receiving-manager/timesheets');
+    console.error('[ReceivingManager] dashboard error', e);
+    res.render('receiving-manager/dashboard', { user: req.user, dash: null, error: 'Failed to load the dashboard' });
   }
 });
 

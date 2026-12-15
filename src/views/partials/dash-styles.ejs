@@ -1,0 +1,26 @@
+<%# Shared look for the head-office dashboards (payroll, operations) %>
+<style>
+  .db-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; margin-bottom: 1.1rem; }
+  .db-card { display: block; text-decoration: none; color: #fff; border-radius: 14px; padding: 0.9rem 1rem;
+             background: linear-gradient(135deg, #1a1a1a, #2a1507); box-shadow: var(--shadow); }
+  .db-card .k { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.5px; color: rgba(255,255,255,0.6); }
+  .db-card .v { font-size: 1.45rem; font-weight: 800; margin-top: 0.15rem; font-variant-numeric: tabular-nums; }
+  .db-card .s { font-size: 0.72rem; color: rgba(255,255,255,0.65); margin-top: 0.1rem; }
+  .db-card.alert .v { color: #ffb74d; }
+  .db-card.ok .v { color: #81c784; }
+  .db-h2 { font-size: 0.95rem; margin: 1.1rem 0 0.5rem; color: var(--ink); }
+  .db-list { background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .db-row { display: flex; align-items: center; gap: 0.6rem; padding: 0.65rem 0.9rem; text-decoration: none; color: var(--ink); font-size: 0.88rem; }
+  .db-row + .db-row { border-top: 1px solid var(--border); }
+  .db-row .grow { flex: 1; min-width: 0; }
+  .db-row small { display: block; color: var(--muted); font-size: 0.74rem; }
+  .db-pill { font-size: 0.68rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px; white-space: nowrap; }
+  .db-pill.wait { background: #fff3e0; color: #e65100; }
+  .db-pill.done { background: #e8f5e9; color: #2e7d32; }
+  .db-pill.ph { background: #f6ecf8; color: #8e24aa; }
+  .db-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 0.5rem; }
+  .db-link { display: flex; flex-direction: column; align-items: center; gap: 0.35rem; padding: 0.85rem 0.5rem; text-align: center;
+             background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; text-decoration: none; color: var(--ink);
+             font-weight: 600; font-size: 0.8rem; }
+  .db-link .ico { width: 20px; height: 20px; margin: 0; color: var(--bun-dark); }
+</style>

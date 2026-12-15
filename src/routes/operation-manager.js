@@ -1,4 +1,5 @@
 const express = require('express');
+const { operationsDashboard } = require('../services/dashboardService');
 const { requireAuth, roleGuard } = require('../middleware/auth');
 const { getInvoiceDetail, getInvoiceArchive } = require('../services/receivedInvoiceService');
 const { getSubmittedTimesheets, getTimesheetDetail } = require('../services/timesheetService');
@@ -11,8 +12,14 @@ const router = express.Router();
 router.use(requireAuth, roleGuard('operation_manager'));
 
 // Dashboard — redirect to invoices list
-router.get('/dashboard', (req, res) => {
-  res.redirect('/operation-manager/invoices');
+router.get('/dashboard', async (req, res) => {
+  try {
+    const dash = await operationsDashboard();
+    res.render('operation-manager/dashboard', { user: req.user, dash, error: null });
+  } catch (e) {
+    console.error('[OperationManager] dashboard error', e);
+    res.render('operation-manager/dashboard', { user: req.user, dash: null, error: 'Failed to load the dashboard' });
+  }
 });
 
 // ─── Invoices ─────────────────────────────────────────────────────────────────

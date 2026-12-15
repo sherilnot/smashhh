@@ -1,4 +1,5 @@
 const express = require('express');
+const { getHolidays, setHolidays, MULTIPLIERS: HOLIDAY_MULTIPLIERS } = require('../services/holidayService');
 const { requireAuth, roleGuard } = require('../middleware/auth');
 const { getSubmittedTimesheets, getTimesheetDetail } = require('../services/timesheetService');
 const { pool } = require('../config/database');
@@ -121,7 +122,8 @@ router.get('/timesheets/:id', async (req, res) => {
           // Weekend hours at override rate, weekday hours at normal rate
           const normalRate = parseFloat(row.hourly_wage || 0);
           const weekendRate = overrides[empId];
-          row.totalEarned = Math.round((row.weekdayHours * normalRate + row.weekendHours * weekendRate) * 100) / 100;
+          // Public holiday hours keep their holiday rate (already in holidayPay)
+          row.totalEarned = Math.round((row.weekdayHours * normalRate + row.weekendHours * weekendRate + (row.holidayPay || 0)) * 100) / 100;
         } else {
           row.hasOverride = false;
         }
@@ -181,8 +183,11 @@ router.get('/wages-weekly', async (req, res) => {
 
     const result = await pool.query(
       `SELECT u.id, u.first_name, u.last_name, u.hourly_wage, s2.name AS store_name,
-              SUM(te.hours_worked) AS total_hours
+              SUM(te.hours_worked) AS total_hours,
+              SUM(te.hours_worked * COALESCE(ph.multiplier, 1)) AS paid_hours,
+              SUM(CASE WHEN ph.day IS NOT NULL THEN te.hours_worked ELSE 0 END) AS holiday_hours
        FROM timesheet_entries te
+       LEFT JOIN public_holidays ph ON ph.day = te.shift_date
        JOIN users u ON u.id = te.employee_id
        JOIN store_employee_assignments sea ON sea.employee_id = u.id
        JOIN stores s2 ON s2.id = sea.store_id
@@ -200,17 +205,30 @@ router.get('/wages-weekly', async (req, res) => {
       if (!byStore[r.store_name]) byStore[r.store_name] = [];
       const hours = parseFloat(r.total_hours) || 0;
       const rate = parseFloat(r.hourly_wage) || 0;
-      const pay = Math.round(hours * rate * 100) / 100;
+      // Public holiday hours are paid at 1.5x / 2x (paid_hours includes that)
+      const pay = Math.round((parseFloat(r.paid_hours) || 0) * rate * 100) / 100;
       grandTotalHours += hours;
       grandTotalPay += pay;
-      byStore[r.store_name].push({ ...r, total_hours: hours, pay });
+      byStore[r.store_name].push({ ...r, total_hours: hours, holiday_hours: parseFloat(r.holiday_hours) || 0, pay });
     });
+
+    // The week's days with any public holiday ticked
+    const weekDays = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday); d.setDate(monday.getDate() + i);
+      weekDays.push({ date: toLocal(d), label: d.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }) });
+    }
+    const holidays = await getHolidays(weekStart, weekEnd);
 
     res.render('receiving-manager/wages-weekly', {
       user: req.user,
       byStore,
       weekStart,
       weekEnd,
+      weekDays,
+      holidays,
+      success: req.query.success || null,
+      error: req.query.error || null,
       prevWeekDate: toLocal(prevMon),
       nextWeekDate: toLocal(nextMon),
       grandTotalHours: Math.round(grandTotalHours * 100) / 100,
@@ -218,8 +236,27 @@ router.get('/wages-weekly', async (req, res) => {
     });
   } catch (e) {
     console.error('[ReceivingManager] wages-weekly error', e);
-    res.render('receiving-manager/wages-weekly', { user: req.user, byStore: {}, weekStart: '', weekEnd: '', prevWeekDate: '', nextWeekDate: '', grandTotalHours: 0, grandTotalPay: 0 });
+    res.render('receiving-manager/wages-weekly', { user: req.user, byStore: {}, weekStart: '', weekEnd: '', weekDays: [], holidays: {}, success: null, error: 'Failed to load wages', prevWeekDate: '', nextWeekDate: '', grandTotalHours: 0, grandTotalPay: 0 });
   }
+});
+
+// Tick public holidays for a week: hours worked those days are paid at 1.5x or 2x
+router.post('/public-holidays', async (req, res) => {
+  const weekStart = /^\d{4}-\d{2}-\d{2}$/.test(req.body.weekStart || '') ? req.body.weekStart : '';
+  const back = q => res.redirect(`/receiving-manager/wages-weekly?date=${weekStart}&${q}`);
+  if (!weekStart) return back('error=' + encodeURIComponent('Choose the week'));
+  const [y, m, d] = weekStart.split('-').map(Number);
+  const days = [], choice = {};
+  for (let i = 0; i < 7; i++) {
+    const dt = new Date(y, m - 1, d + i);
+    const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    days.push(key);
+    choice[key] = req.body[`ph_${key}`] || '';
+  }
+  const result = await setHolidays(days, choice, req.user.userId);
+  if (!result.success) return back('error=' + encodeURIComponent(result.error));
+  const n = Object.values(choice).filter(v => HOLIDAY_MULTIPLIERS.includes(parseFloat(v))).length;
+  back('success=' + encodeURIComponent(n ? `Saved: ${n} public holiday${n > 1 ? 's' : ''} this week. Pay updated.` : 'Saved: no public holidays this week.'));
 });
 
 // Monthly wages report
@@ -247,8 +284,11 @@ router.get('/wages-monthly', async (req, res) => {
 
     const result = await pool.query(
       `SELECT u.id, u.first_name, u.last_name, u.hourly_wage, s2.name AS store_name,
-              SUM(te.hours_worked) AS total_hours
+              SUM(te.hours_worked) AS total_hours,
+              SUM(te.hours_worked * COALESCE(ph.multiplier, 1)) AS paid_hours,
+              SUM(CASE WHEN ph.day IS NOT NULL THEN te.hours_worked ELSE 0 END) AS holiday_hours
        FROM timesheet_entries te
+       LEFT JOIN public_holidays ph ON ph.day = te.shift_date
        JOIN users u ON u.id = te.employee_id
        JOIN store_employee_assignments sea ON sea.employee_id = u.id
        JOIN stores s2 ON s2.id = sea.store_id
@@ -265,10 +305,11 @@ router.get('/wages-monthly', async (req, res) => {
       if (!byStore[r.store_name]) byStore[r.store_name] = [];
       const hours = parseFloat(r.total_hours) || 0;
       const rate = parseFloat(r.hourly_wage) || 0;
-      const pay = Math.round(hours * rate * 100) / 100;
+      // Public holiday hours are paid at 1.5x / 2x (paid_hours includes that)
+      const pay = Math.round((parseFloat(r.paid_hours) || 0) * rate * 100) / 100;
       grandTotalHours += hours;
       grandTotalPay += pay;
-      byStore[r.store_name].push({ ...r, total_hours: hours, pay });
+      byStore[r.store_name].push({ ...r, total_hours: hours, holiday_hours: parseFloat(r.holiday_hours) || 0, pay });
     });
 
     res.render('receiving-manager/wages-monthly', {

@@ -39,7 +39,7 @@
               <div style="display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--border);">
                 <div style="flex: 1;">
                   <div style="font-weight: 600; font-size: 0.85rem;"><%= emp.first_name %> <%= emp.last_name || '' %></div>
-                  <div style="font-size: 0.7rem; color: var(--muted);"><%= emp.total_hours.toFixed(1) %>h × $<%= parseFloat(emp.hourly_wage).toFixed(0) %></div>
+                  <div style="font-size: 0.7rem; color: var(--muted);"><%= emp.total_hours.toFixed(1) %>h × $<%= parseFloat(emp.hourly_wage).toFixed(0) %><% if (emp.holiday_hours > 0) { %> · <span style="color:#8e24aa; font-weight:700;">incl. <%= emp.holiday_hours.toFixed(1) %>h public holiday</span><% } %></div>
                 </div>
                 <strong style="font-size: 0.95rem; color: var(--green);">$<%= emp.pay.toFixed(0) %></strong>
               </div>

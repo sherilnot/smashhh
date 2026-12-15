@@ -35,8 +35,10 @@ async function generateWeeklyPayslips(weekStart, weekEnd, paymentDate, generated
               u.hourly_wage, u.annual_salary, u.tax_rate, u.address,
               u.bsb, u.account_number, u.super_fund_name, u.super_fund_usi,
               sea.store_id,
-              SUM(te.hours_worked) AS total_hours
+              SUM(te.hours_worked) AS total_hours,
+              SUM(te.hours_worked * COALESCE(ph.multiplier, 1)) AS paid_hours
        FROM timesheet_entries te
+       LEFT JOIN public_holidays ph ON ph.day = te.shift_date
        JOIN timesheets t ON t.id = te.timesheet_id
        JOIN users u ON u.id = te.employee_id
        JOIN store_employee_assignments sea ON sea.employee_id = u.id
@@ -58,7 +60,9 @@ async function generateWeeklyPayslips(weekStart, weekEnd, paymentDate, generated
     for (const emp of entriesRes.rows) {
       const hours = Math.round((parseFloat(emp.total_hours) || 0) * 100) / 100;
       const rate = parseFloat(emp.hourly_wage) || 0;
-      const gross = Math.round(hours * rate * 100) / 100;
+      // Public holiday hours count 1.5x / 2x towards the pay
+      const paidHours = parseFloat(emp.paid_hours) || 0;
+      const gross = Math.round(paidHours * rate * 100) / 100;
       const taxRate = parseFloat(emp.tax_rate) || 0;
       const tax = Math.round(gross * taxRate * 100) / 100;
       const superRate = 0.115;

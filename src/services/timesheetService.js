@@ -1,4 +1,5 @@
 const { pool } = require('../config/database');
+const { getHolidays } = require('./holidayService');
 const { getStoreShifts } = require('./shiftTimingService');
 const { getRosterWeek } = require('./rosterService');
 
@@ -513,11 +514,16 @@ async function getTimesheetDetail(timesheetId) {
     emp.totalHours = Math.round((emp.totalHours + parseFloat(row.hours_worked)) * 100) / 100;
   }
 
+  // Public holidays this week: hours on those days are paid at 1.5x or 2x
+  const holidays = await getHolidays(dayDates[0], dayDates[6]);
+
   // Build timesheet rows (employees × days)
   const timesheetRows = Array.from(employeeMap.values()).map(emp => {
     const byDay = Array(7).fill(null);
     let weekdayHours = 0;
     let weekendHours = 0;
+    let holidayHours = 0;   // hours worked on public holidays (not in weekday/weekend)
+    let holidayPay = 0;
 
     emp.shifts.forEach(shift => {
       const dateKey = shift.shift_date instanceof Date
@@ -542,15 +548,20 @@ async function getTimesheetDetail(timesheetId) {
           }
         });
 
+        const holiday = holidays[dateKey] || null;
         byDay[dayIdx] = {
           startLabel,
           endLabel,
           label,
           color,
-          hours_worked: shift.hours_worked
+          hours_worked: shift.hours_worked,
+          holiday
         };
 
-        if (dayIdx >= 5) {
+        if (holiday) {
+          holidayHours += shift.hours_worked;
+          holidayPay += shift.hours_worked * parseFloat(emp.hourly_wage || 0) * holiday;
+        } else if (dayIdx >= 5) {
           weekendHours += shift.hours_worked;
         } else {
           weekdayHours += shift.hours_worked;
@@ -558,7 +569,7 @@ async function getTimesheetDetail(timesheetId) {
       }
     });
 
-    const totalEarned = emp.totalHours * parseFloat(emp.hourly_wage || 0);
+    const totalEarned = (weekdayHours + weekendHours) * parseFloat(emp.hourly_wage || 0) + holidayPay;
 
     return {
       name: emp.last_name ? (emp.first_name + ' ' + emp.last_name) : emp.first_name,
@@ -567,6 +578,8 @@ async function getTimesheetDetail(timesheetId) {
       totalHours: emp.totalHours,
       weekdayHours: Math.round(weekdayHours * 100) / 100,
       weekendHours: Math.round(weekendHours * 100) / 100,
+      holidayHours: Math.round(holidayHours * 100) / 100,
+      holidayPay: Math.round(holidayPay * 100) / 100,
       totalEarned: Math.round(totalEarned * 100) / 100,
       byDay
     };
@@ -582,7 +595,8 @@ async function getTimesheetDetail(timesheetId) {
       total_wages: Math.round(totalWages * 100) / 100,
       timesheetRows,
       dayLabels,
-      dayDates
+      dayDates,
+      holidays
     }
   };
 }

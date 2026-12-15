@@ -37,6 +37,15 @@
   }
 </style>
 
+<%
+  // Public holidays (payroll ticks them on Weekly Wages); the column only shows when there is one
+  var phDays = (timesheet.holidays) || {};
+  var showPh = Object.keys(phDays).length > 0;
+%>
+<style>
+  .ts-grid th.ts-ph-head, .ts-grid td.ts-ph { background: #f6ecf8 !important; }
+  .ts-ph-tag { display: block; font-size: 0.6rem; font-weight: 800; color: #8e24aa; }
+</style>
 <div class="ts-wrap">
   <table class="ts-grid">
     <thead>
@@ -51,10 +60,11 @@
             var dObj = new Date(Number(dp[0]), Number(dp[1])-1, Number(dp[2]));
             var dLabel = String(dObj.getDate()).padStart(2,'0') + '-' + dObj.toLocaleDateString('en-AU',{month:'short'});
           %>
-          <th colspan="2"><%= dLabel %></th>
+          <th colspan="2" class="<%= phDays[String(d).substring(0,10)] ? 'ts-ph-head' : '' %>"><%= dLabel %><% if (phDays[String(d).substring(0,10)]) { %><span class="ts-ph-tag">PH <%= phDays[String(d).substring(0,10)] %>×</span><% } %></th>
         <% }); %>
         <th class="ts-tot-head" colspan="<%= showPay ? 2 : 1 %>">Total Hours</th>
         <th class="ts-tot-head" colspan="<%= showPay ? 2 : 1 %>">Total Hours</th>
+        <% if (showPh) { %><th class="ts-tot-head ts-ph-head" colspan="<%= showPay ? 2 : 1 %>">Total Hours</th><% } %>
       </tr>
 
       <!-- Row 2: day names -->
@@ -64,6 +74,7 @@
         <% }); %>
         <th class="ts-tot-sub" colspan="<%= showPay ? 2 : 1 %>">Monday to Friday</th>
         <th class="ts-tot-sub" colspan="<%= showPay ? 2 : 1 %>">Weekends</th>
+        <% if (showPh) { %><th class="ts-tot-sub ts-ph-head" colspan="<%= showPay ? 2 : 1 %>">Public holidays</th><% } %>
       </tr>
 
       <!-- Row 3: Start / Finish -->
@@ -76,12 +87,16 @@
         <% if (showPay) { %><th class="ts-tot-sub">Pay</th><% } %>
         <th class="ts-tot-sub">Hours</th>
         <% if (showPay) { %><th class="ts-tot-sub">Pay</th><% } %>
+        <% if (showPh) { %>
+          <th class="ts-tot-sub ts-ph-head">Hours</th>
+          <% if (showPay) { %><th class="ts-tot-sub ts-ph-head">Pay</th><% } %>
+        <% } %>
       </tr>
     </thead>
 
     <tbody>
       <%
-        var gTotWeekday = 0, gTotWeekend = 0, gTotWeekdayPay = 0, gTotWeekendPay = 0;
+        var gTotWeekday = 0, gTotWeekend = 0, gTotWeekdayPay = 0, gTotWeekendPay = 0, gTotPh = 0, gTotPhPay = 0;
       %>
       <% timesheet.timesheetRows.forEach(function(row, rIdx) { %>
         <%
@@ -93,6 +108,8 @@
           gTotWeekend += row.weekendHours;
           gTotWeekdayPay += wdPay;
           gTotWeekendPay += wePay;
+          gTotPh += row.holidayHours || 0;
+          gTotPhPay += row.holidayPay || 0;
         %>
         <tr>
           <% if (showCb) { %>
@@ -104,7 +121,7 @@
           <td class="ts-name"><%= row.name %></td>
 
           <% row.byDay.forEach(function(cell, dIdx) { %>
-            <% var wkCls = dIdx >= 5 ? ' ts-wknd' : ''; %>
+            <% var wkCls = (dIdx >= 5 ? ' ts-wknd' : '') + (cell && cell.holiday ? ' ts-ph' : ''); %>
             <td class="ts-time<%= wkCls %>"><%= cell ? cell.startLabel : '' %></td>
             <td class="ts-time<%= wkCls %>"><%= cell ? cell.endLabel : '' %></td>
           <% }); %>
@@ -116,6 +133,10 @@
           <td class="ts-total"><%= row.weekendHours > 0 ? row.weekendHours.toFixed(2) : '' %></td>
           <% if (showPay) { %>
             <td class="ts-total"><%= wePay > 0 ? wePay.toFixed(2) : '' %></td>
+          <% } %>
+          <% if (showPh) { %>
+            <td class="ts-total ts-ph"><%= row.holidayHours > 0 ? row.holidayHours.toFixed(2) : '' %></td>
+            <% if (showPay) { %><td class="ts-total ts-ph"><%= row.holidayPay > 0 ? row.holidayPay.toFixed(2) : '' %></td><% } %>
           <% } %>
         </tr>
       <% }); %>
@@ -130,6 +151,10 @@
         <% if (showPay) { %><td>$<%= gTotWeekdayPay.toFixed(2) %></td><% } %>
         <td><%= gTotWeekend.toFixed(2) %></td>
         <% if (showPay) { %><td>$<%= gTotWeekendPay.toFixed(2) %></td><% } %>
+        <% if (showPh) { %>
+          <td><%= gTotPh.toFixed(2) %></td>
+          <% if (showPay) { %><td>$<%= gTotPhPay.toFixed(2) %></td><% } %>
+        <% } %>
       </tr>
     </tfoot>
   </table>

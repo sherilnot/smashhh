@@ -562,10 +562,13 @@ async function getStatement(storeId, view, date) {
       [storeId, from, to]
     ),
     // Weekly wages: hours on the shop's timesheet × each person's hourly rate
+    // (public holiday hours at 1.5x / 2x)
     pool.query(
-      `SELECT to_char(t.week_start, 'YYYY-MM-DD') AS week, SUM(te.hours_worked * COALESCE(u.hourly_wage, 0)) AS wages
+      `SELECT to_char(t.week_start, 'YYYY-MM-DD') AS week,
+              SUM(te.hours_worked * COALESCE(u.hourly_wage, 0) * COALESCE(ph.multiplier, 1)) AS wages
        FROM timesheets t
        JOIN timesheet_entries te ON te.timesheet_id = t.id
+       LEFT JOIN public_holidays ph ON ph.day = te.shift_date
        JOIN users u ON u.id = te.employee_id
        WHERE t.store_id = $1 AND t.week_start BETWEEN $2 AND $3
        GROUP BY 1`,

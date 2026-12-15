@@ -65,23 +65,23 @@ function buildTimesheetCsv(timesheet) {
   // Header row 1 — dates
   const h1 = ['', ''];
   timesheet.dayDates.forEach(d => { h1.push(shortDate(d), ''); });
-  h1.push('Total Hours', '', 'Total Hours', '');
+  h1.push('Total Hours', '', 'Total Hours', '', 'Total Hours', '');
   rows.push(h1);
 
   // Header row 2 — day names
   const h2 = ['S.no', 'Employee name'];
   FULL_DAYS.forEach(dn => { h2.push(dn, ''); });
-  h2.push('Monday to Friday', '', 'Weekends', '');
+  h2.push('Monday to Friday', '', 'Weekends', '', 'Public holidays', '');
   rows.push(h2);
 
   // Header row 3 — Start/Finish
   const h3 = ['', ''];
   for (let i = 0; i < 7; i++) h3.push('Start', 'Finish');
-  h3.push('Hours', 'Pay', 'Hours', 'Pay');
+  h3.push('Hours', 'Pay', 'Hours', 'Pay', 'Hours', 'Pay');
   rows.push(h3);
 
   // Data rows
-  let gWdH = 0, gWeH = 0, gWdP = 0, gWeP = 0;
+  let gWdH = 0, gWeH = 0, gWdP = 0, gWeP = 0, gPhH = 0, gPhP = 0;
 
   (timesheet.timesheetRows || []).forEach((row, idx) => {
     const rate = parseFloat(row.hourly_wage || 0);
@@ -89,20 +89,25 @@ function buildTimesheetCsv(timesheet) {
     const wdPay = row.weekdayHours * rate;
     const wePay = row.weekendHours * wkndRate;
 
+    const phH = row.holidayHours || 0, phP = row.holidayPay || 0;
     gWdH += row.weekdayHours;
     gWeH += row.weekendHours;
     gWdP += wdPay;
     gWeP += wePay;
+    gPhH += phH;
+    gPhP += phP;
 
     const line = [idx + 1, row.name];
     row.byDay.forEach(cell => {
-      line.push(cell ? cell.startLabel : '', cell ? cell.endLabel : '');
+      line.push(cell ? cell.startLabel : '', cell ? cell.endLabel + (cell.holiday ? ` (PH ${cell.holiday}x)` : '') : '');
     });
     line.push(
       row.weekdayHours > 0 ? row.weekdayHours.toFixed(2) : '',
       wdPay > 0 ? wdPay.toFixed(2) : '',
       row.weekendHours > 0 ? row.weekendHours.toFixed(2) : '',
-      wePay > 0 ? wePay.toFixed(2) : ''
+      wePay > 0 ? wePay.toFixed(2) : '',
+      phH > 0 ? phH.toFixed(2) : '',
+      phP > 0 ? phP.toFixed(2) : ''
     );
     rows.push(line);
   });
@@ -110,12 +115,12 @@ function buildTimesheetCsv(timesheet) {
   // Totals
   const tot = ['', 'TOTAL'];
   for (let i = 0; i < 14; i++) tot.push('');
-  tot.push(gWdH.toFixed(2), gWdP.toFixed(2), gWeH.toFixed(2), gWeP.toFixed(2));
+  tot.push(gWdH.toFixed(2), gWdP.toFixed(2), gWeH.toFixed(2), gWeP.toFixed(2), gPhH.toFixed(2), gPhP.toFixed(2));
   rows.push(tot);
 
   rows.push([]);
-  rows.push(['Grand Total Hours', (gWdH + gWeH).toFixed(2)]);
-  rows.push(['Grand Total Pay', (gWdP + gWeP).toFixed(2)]);
+  rows.push(['Grand Total Hours', (gWdH + gWeH + gPhH).toFixed(2)]);
+  rows.push(['Grand Total Pay', (gWdP + gWeP + gPhP).toFixed(2)]);
 
   return toCsv(rows);
 }
@@ -136,20 +141,20 @@ function buildMonthlyTimesheetCsv(monthLabel, weeks) {
 
     const h1 = ['', ''];
     wk.dayDates.forEach(d => { h1.push(shortDate(d), ''); });
-    h1.push('Total Hours', '', 'Total Hours', '');
+    h1.push('Total Hours', '', 'Total Hours', '', 'Total Hours', '');
     rows.push(h1);
 
     const h2 = ['S.no', 'Employee name'];
     FULL_DAYS.forEach(dn => { h2.push(dn, ''); });
-    h2.push('Monday to Friday', '', 'Weekends', '');
+    h2.push('Monday to Friday', '', 'Weekends', '', 'Public holidays', '');
     rows.push(h2);
 
     const h3 = ['', ''];
     for (let i = 0; i < 7; i++) h3.push('Start', 'Finish');
-    h3.push('Hours', 'Pay', 'Hours', 'Pay');
+    h3.push('Hours', 'Pay', 'Hours', 'Pay', 'Hours', 'Pay');
     rows.push(h3);
 
-    let wWdH = 0, wWeH = 0, wWdP = 0, wWeP = 0;
+    let wWdH = 0, wWeH = 0, wWdP = 0, wWeP = 0, wPhH = 0, wPhP = 0;
 
     (wk.timesheetRows || []).forEach((row, idx) => {
       const rate = parseFloat(row.hourly_wage || 0);
@@ -157,30 +162,34 @@ function buildMonthlyTimesheetCsv(monthLabel, weeks) {
       const wdPay = row.weekdayHours * rate;
       const wePay = row.weekendHours * wkndRate;
 
+      const phH = row.holidayHours || 0, phP = row.holidayPay || 0;
       wWdH += row.weekdayHours; wWeH += row.weekendHours;
       wWdP += wdPay; wWeP += wePay;
+      wPhH += phH; wPhP += phP;
 
       const line = [idx + 1, row.name];
       row.byDay.forEach(cell => {
-        line.push(cell ? cell.startLabel : '', cell ? cell.endLabel : '');
+        line.push(cell ? cell.startLabel : '', cell ? cell.endLabel + (cell.holiday ? ` (PH ${cell.holiday}x)` : '') : '');
       });
       line.push(
         row.weekdayHours > 0 ? row.weekdayHours.toFixed(2) : '',
         wdPay > 0 ? wdPay.toFixed(2) : '',
         row.weekendHours > 0 ? row.weekendHours.toFixed(2) : '',
-        wePay > 0 ? wePay.toFixed(2) : ''
+        wePay > 0 ? wePay.toFixed(2) : '',
+        phH > 0 ? phH.toFixed(2) : '',
+        phP > 0 ? phP.toFixed(2) : ''
       );
       rows.push(line);
     });
 
     const wTot = ['', 'Week Total'];
     for (let i = 0; i < 14; i++) wTot.push('');
-    wTot.push(wWdH.toFixed(2), wWdP.toFixed(2), wWeH.toFixed(2), wWeP.toFixed(2));
+    wTot.push(wWdH.toFixed(2), wWdP.toFixed(2), wWeH.toFixed(2), wWeP.toFixed(2), wPhH.toFixed(2), wPhP.toFixed(2));
     rows.push(wTot);
     rows.push([]);
 
-    grandHours += wWdH + wWeH;
-    grandPay += wWdP + wWeP;
+    grandHours += wWdH + wWeH + wPhH;
+    grandPay += wWdP + wWeP + wPhP;
   });
 
   rows.push(['MONTH TOTAL HOURS', grandHours.toFixed(2)]);

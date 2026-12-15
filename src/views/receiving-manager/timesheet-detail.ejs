@@ -42,6 +42,15 @@
         <span id="selectedCount" style="font-size:0.7rem; color:var(--muted); margin-left:auto;">0 selected</span>
       </div>
 
+      <% var tsPh = Object.keys(timesheet.holidays || {}); %>
+      <div class="ts-actions" style="margin-bottom:0.75rem; font-size:0.8rem; color:var(--muted);">
+        <% if (tsPh.length) { %>
+          <strong style="color:#8e24aa;">Public holiday<%= tsPh.length > 1 ? 's' : '' %>:</strong>
+          <%= tsPh.sort().map(function(d) { var p = d.split('-').map(Number); return new Date(p[0], p[1]-1, p[2]).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + timesheet.holidays[d] + '×'; }).join(', ') %> ·
+        <% } %>
+        <a href="/receiving-manager/wages-weekly?date=<%= timesheet.dayDates[0] %>" style="color:#8e24aa; font-weight:700;"><%= tsPh.length ? 'Change' : 'Tick a public holiday' %></a>
+      </div>
+
       <!-- Excel-style grid -->
       <%- include('../partials/timesheet-grid', { timesheet: timesheet, showCheckboxes: true, showPayColumn: true }) %>
 

@@ -104,28 +104,38 @@
         <!-- A whole week: the same shift on each ticked day -->
         <div id="tempShiftWeek" class="ta-week" hidden>
           <label class="ta-week-field">Week
-            <select name="weekStart">
+            <select name="weekStart" id="weekStart">
               <% (weekOptions || []).forEach(function(w, i) { %>
                 <option value="<%= w.value %>" <%= i === 1 ? 'selected' : '' %>><%= w.label %></option>
               <% }) %>
             </select>
           </label>
-          <label class="ta-week-field">Shift
-            <select name="weekShift" id="weekShift">
-              <% (shiftTypes || []).forEach(function(t) { %>
-                <option value="<%= t.code %>"><%= t.name %> · <%= t.start %>–<%= t.end %></option>
-              <% }) %>
-              <option value="custom">Custom time…</option>
+          <%
+            var weekShiftOptions = function(selected) {
+              var html = '<option value="">Off</option>';
+              (shiftTypes || []).forEach(function(t) {
+                html += '<option value="' + t.code + '">' + t.name + ' · ' + t.start + '–' + t.end + '</option>';
+              });
+              return html + '<option value="custom">Custom time…</option>';
+            };
+          %>
+          <label class="ta-week-field">Set every day to
+            <select id="weekFillAll">
+              <option value="">– choose to fill all days –</option>
+              <%- weekShiftOptions().replace('<option value="">Off</option>', '<option value="__off">Off</option>') %>
             </select>
           </label>
-          <div id="weekCustom" class="ta-custom ta-week-times" hidden>
-            <label>Start <input type="time" name="weekCustomStart" step="900"></label>
-            <label>End <input type="time" name="weekCustomEnd" step="900"></label>
-          </div>
-          <div class="ta-week-field">Days
-            <div class="ta-days">
+          <div class="ta-week-field">Shift for each day
+            <div class="ta-wrows">
               <% ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach(function(d, i) { %>
-                <label class="ta-day"><input type="checkbox" name="days" value="<%= i %>" checked><span><%= d %></span></label>
+                <div class="ta-wrow">
+                  <span class="ta-wrow-day"><%= d %><small class="ta-wrow-date" data-offset="<%= i %>"></small></span>
+                  <select name="day_<%= i %>" class="ta-wsel" aria-label="<%= d %> shift"><%- weekShiftOptions() %></select>
+                  <span class="ta-wtimes" hidden>
+                    <input type="time" name="day_<%= i %>_start" step="900" aria-label="<%= d %> start">
+                    <input type="time" name="day_<%= i %>_end" step="900" aria-label="<%= d %> end">
+                  </span>
+                </div>
               <% }) %>
             </div>
           </div>
@@ -182,13 +192,12 @@
         return g;
       });
     };
-    var dayChip = function(a) { return new Date(a.start_time).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric' }); };
+    var hm = function(t) { return new Date(t).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(/\s/g, ''); };
+    var dayChip = function(a) { return new Date(a.start_time).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric' }) + ' · ' + hm(a.start_time) + '–' + hm(a.end_time); };
     var weekWhen = function(g) {
       var a = g.first, b = g.items[g.items.length - 1];
       return new Date(a.start_time).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }) + ' – ' +
-        new Date(b.start_time).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' +
-        new Date(a.start_time).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }) + '–' +
-        new Date(a.end_time).toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+        new Date(b.start_time).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
     };
   %>
 
@@ -349,7 +358,6 @@
     .ta-week[hidden] { display: none; }
     .ta-week-field { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; color: var(--muted); }
     .ta-week-field select { width: 100%; padding: 0.6rem; border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem; background: white; color: var(--ink); }
-    .ta-week-times { grid-template-columns: 1fr 1fr; }
     .ta-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 0.3rem; }
     .ta-day { position: relative; cursor: pointer; }
     .ta-day input { position: absolute; opacity: 0; pointer-events: none; }
@@ -358,6 +366,16 @@
     .ta-day input:checked + span { background: #e8f5e9; border-color: #2e7d32; color: #1b5e20; }
     .ta-day input:focus-visible + span { outline: 2px solid #2e7d32; outline-offset: 1px; }
     .ta-week-note { font-size: 0.75rem; color: var(--muted); }
+    .ta-wrows { display: flex; flex-direction: column; gap: 0.35rem; }
+    .ta-wrow { display: grid; grid-template-columns: 3.6rem 1fr; gap: 0.4rem; align-items: center; padding: 0.4rem 0.5rem;
+               border: 1px solid var(--border); border-radius: 8px; background: white; }
+    .ta-wrow.on { border-color: #2e7d32; background: #f3faf3; }
+    .ta-wrow-day { font-weight: 700; font-size: 0.85rem; color: var(--ink); line-height: 1.1; }
+    .ta-wrow-date { display: block; font-weight: 500; font-size: 0.7rem; color: var(--muted); }
+    .ta-wsel { width: 100%; padding: 0.5rem; border: 1px solid var(--border); border-radius: 7px; font-size: 0.85rem; background: white; color: var(--ink); }
+    .ta-wtimes { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 0.35rem; }
+    .ta-wtimes[hidden] { display: none; }
+    .ta-wtimes input { width: 100%; padding: 0.45rem; border: 1px solid var(--border); border-radius: 7px; font-size: 0.85rem; background: white; }
     .ta-week-days { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.35rem; }
     .ta-wd { font-size: 0.7rem; font-weight: 700; padding: 0.12rem 0.45rem; border-radius: 999px; background: #fff3e0; color: #e65100; }
     .ta-wd.approved { background: #e8f5e9; color: #2e7d32; }
@@ -381,12 +399,26 @@
       var select = document.getElementById('shiftSelect');
       var customInputs = custom.querySelectorAll('input');
       var week = document.getElementById('tempShiftWeek');
-      var weekShift = document.getElementById('weekShift');
-      var weekCustom = document.getElementById('weekCustom');
-      function applyWeekShift() {
-        var isCustomTimes = weekShift.value === 'custom' && !week.hidden;
-        weekCustom.hidden = weekShift.value !== 'custom';
-        weekCustom.querySelectorAll('input').forEach(function(i) { i.required = isCustomTimes; });
+      var weekRows = week.querySelectorAll('.ta-wrow');
+      var weekStartSel = document.getElementById('weekStart');
+      // Custom times show (and are required) only on days set to Custom
+      function applyWeekRows() {
+        weekRows.forEach(function(row) {
+          var sel = row.querySelector('.ta-wsel');
+          var times = row.querySelector('.ta-wtimes');
+          var isCustom = sel.value === 'custom';
+          times.hidden = !isCustom;
+          times.querySelectorAll('input').forEach(function(i) { i.required = isCustom && !week.hidden; });
+          row.classList.toggle('on', sel.value !== '');
+        });
+      }
+      // Each row shows its date for the chosen week
+      function applyWeekDates() {
+        var p = weekStartSel.value.split('-').map(Number);
+        week.querySelectorAll('.ta-wrow-date').forEach(function(el) {
+          var d = new Date(p[0], p[1] - 1, p[2] + Number(el.dataset.offset));
+          el.textContent = d.getDate() + ' ' + d.toLocaleDateString('en-AU', { month: 'short' });
+        });
       }
       function applyMode() {
         var mode = document.querySelector('input[name="shiftMode"]:checked').value;
@@ -395,14 +427,23 @@
         week.hidden = mode !== 'week';
         select.required = mode === 'standard';
         customInputs.forEach(function(i) { i.required = mode === 'custom'; });
-        applyWeekShift();
+        applyWeekRows();
       }
-      weekShift.addEventListener('change', applyWeekShift);
-      // At least one day ticked for a week
+      week.querySelectorAll('.ta-wsel').forEach(function(s) { s.addEventListener('change', applyWeekRows); });
+      document.getElementById('weekFillAll').addEventListener('change', function() {
+        if (!this.value) return;
+        var v = this.value === '__off' ? '' : this.value;
+        week.querySelectorAll('.ta-wsel').forEach(function(s) { s.value = v; });
+        this.value = '';
+        applyWeekRows();
+      });
+      weekStartSel.addEventListener('change', applyWeekDates);
+      applyWeekDates();
+      // A week needs at least one working day
       document.querySelector('form[action="/manager/temporary-assignments/create"]').addEventListener('submit', function(e) {
-        if (!week.hidden && !week.querySelector('input[name="days"]:checked')) {
+        if (!week.hidden && !Array.prototype.some.call(week.querySelectorAll('.ta-wsel'), function(s) { return s.value; })) {
           e.preventDefault();
-          alert('Tick at least one day');
+          alert('Choose a shift for at least one day');
         }
       });
       document.querySelectorAll('input[name="shiftMode"]').forEach(function(r) { r.addEventListener('change', applyMode); });

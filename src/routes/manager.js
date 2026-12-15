@@ -2360,45 +2360,45 @@ function temporaryWeekOptions() {
 }
 
 async function createTemporaryWeek(req, res, fail) {
-  const { employeeId, notes, weekStart, weekShift, weekCustomStart, weekCustomEnd } = req.body;
-  let days = req.body['days[]'] || req.body.days || [];
-  if (!Array.isArray(days)) days = [days];
-  days = [...new Set(days.map(Number).filter(n => Number.isInteger(n) && n >= 0 && n <= 6))].sort((a, b) => a - b);
-
+  const { employeeId, notes, weekStart } = req.body;
   if (!employeeId) return fail('Choose an employee');
   if (!temporaryWeekOptions().some(o => o.value === weekStart)) return fail('Choose the week');
-  if (!days.length) return fail('Tick at least one day');
   const storeId = await managerStoreId(req.user.userId);
   if (!storeId) return fail('Manager has no store assignment');
+  const shiftMap = await getShiftMap(storeId);
 
-  // The shift for every day: a standard one, or custom times
-  let startH, startM, endLabel, customStart, customEnd;
-  if (weekShift === 'custom') {
-    const s = HHMM.exec(weekCustomStart || ''), e = HHMM.exec(weekCustomEnd || '');
-    if (!s || !e) return fail('Enter a start and end time for the custom shift');
-    if (weekCustomEnd <= weekCustomStart) return fail('The custom shift must end after it starts');
-    [startH, startM] = [+s[1], +s[2]];
-    customStart = weekCustomStart; customEnd = weekCustomEnd;
-    endLabel = `${weekCustomStart}–${weekCustomEnd}`;
-  } else {
-    const st = (await getShiftMap(storeId))[weekShift];
-    if (!st) return fail('Choose a shift');
-    [startH, startM] = [st.startH, st.startM];
-    endLabel = `${st.name} ${st.start}–${st.end}`;
+  // Each day has its own shift: day_0 … day_6 = '' (off), a standard code, or 'custom'
+  // with day_N_start / day_N_end
+  const plan = [];
+  for (let off = 0; off < 7; off++) {
+    const code = String(req.body[`day_${off}`] || '').trim();
+    if (!code) continue;
+    if (code === 'custom') {
+      const start = req.body[`day_${off}_start`] || '', end = req.body[`day_${off}_end`] || '';
+      const s = HHMM.exec(start), e = HHMM.exec(end);
+      if (!s || !e) return fail(`Enter a start and end time for ${WEEK_DAY_NAMES[off]}`);
+      if (end <= start) return fail(`${WEEK_DAY_NAMES[off]}'s custom shift must end after it starts`);
+      plan.push({ off, code, startH: +s[1], startM: +s[2], customStart: start, customEnd: end, label: `${start}–${end}` });
+    } else {
+      const st = shiftMap[code];
+      if (!st) return fail(`Choose a shift for ${WEEK_DAY_NAMES[off]}`);
+      plan.push({ off, code, startH: st.startH, startM: st.startM, label: st.name });
+    }
   }
+  if (!plan.length) return fail('Choose a shift for at least one day');
 
   const [y, m, d] = weekStart.split('-').map(Number);
   const batchId = crypto.randomUUID();
   const created = [], skipped = [];
   let firstShiftId = null;
-  for (const off of days) {
-    const date = new Date(y, m - 1, d + off);
-    const label = `${WEEK_DAY_NAMES[off]} ${date.getDate()}`;
-    if (new Date(y, m - 1, d + off, startH, startM) <= new Date()) { skipped.push(`${label} (already passed)`); continue; }
-    const shiftId = await findOrCreateStoreShift(storeId, toYmd(date), weekShift, customStart, customEnd);
+  for (const p of plan) {
+    const date = new Date(y, m - 1, d + p.off);
+    const label = `${WEEK_DAY_NAMES[p.off]} ${date.getDate()}`;
+    if (new Date(y, m - 1, d + p.off, p.startH, p.startM) <= new Date()) { skipped.push(`${label} (already passed)`); continue; }
+    const shiftId = await findOrCreateStoreShift(storeId, toYmd(date), p.code, p.customStart, p.customEnd);
     if (!shiftId) { skipped.push(`${label} (invalid shift)`); continue; }
     const r = await createTemporaryAssignment(req.user.userId, employeeId, shiftId, notes, batchId);
-    if (r.success) { created.push(label); firstShiftId = firstShiftId || shiftId; }
+    if (r.success) { created.push(`${label} ${p.label}`); firstShiftId = firstShiftId || shiftId; }
     else skipped.push(`${label} (${r.sameDay ? 'already working that day' : r.error.toLowerCase()})`);
   }
   if (!created.length) return fail(`Nothing was requested: ${skipped.join(', ')}`);
@@ -2407,14 +2407,13 @@ async function createTemporaryWeek(req, res, fail) {
   broadcast('temporary-assignment:created', { roles: ['employee'] });
 
   const info = await temporaryAssignmentInfo({ employeeId, shiftId: firstShiftId }).catch(() => null);
-  const span = created.length === 1 ? created[0] : `${created[0]} – ${created[created.length - 1]}`;
   if (info) {
     notifyStaff({
       roles: ['store_manager'],
       storeId: info.fromStoreId,
       exceptUserId: req.user.userId,
       title: `Temporary staff request – ${info.fromStore}`,
-      message: `${info.toStore} is asking for ${info.name} for ${created.length} day${created.length > 1 ? 's' : ''} (${span}), ${endLabel}. Approve or decline.`,
+      message: `${info.toStore} is asking for ${info.name} for ${created.length} day${created.length > 1 ? 's' : ''}: ${created.join(', ')}. Approve or decline.`,
       urlByRole: { store_manager: '/manager/temporary-assignments' }
     });
   }

@@ -73,6 +73,10 @@ app.use((req, res, next) => {
   next();
 });
 
+// After saving, come back to the same page as it was (same invoice date,
+// week, store…) instead of the page's default. See middleware/keepPlace.js
+app.use(require('./middleware/keepPlace').keepPlace);
+
 // Asset URLs carry ?v=<assetVersion>, which changes on every restart (i.e. every
 // deploy), so browsers can cache them forever instead of re-checking on every page.
 app.locals.assetVersion = Date.now().toString(36);

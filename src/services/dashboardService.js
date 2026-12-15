@@ -1,8 +1,7 @@
 const { pool } = require('../config/database');
-const { getHolidays } = require('./holidayService');
 
 /**
- * Figures for the head-office dashboards (payroll and operations).
+ * Figures for the operations dashboard.
  * Weeks are Monday–Sunday, as everywhere else in the app.
  */
 
@@ -17,20 +16,6 @@ function weekBounds(offsetWeeks = 0) {
 
 const num = v => Math.round((parseFloat(v) || 0) * 100) / 100;
 
-/** Wages (public holidays at their rate) and hours on timesheets between two dates. */
-async function wagesBetween(from, to) {
-  const r = await pool.query(
-    `SELECT COALESCE(SUM(te.hours_worked), 0) AS hours,
-            COALESCE(SUM(te.hours_worked * COALESCE(u.hourly_wage, 0) * COALESCE(ph.multiplier, 1)), 0) AS pay
-     FROM timesheet_entries te
-     JOIN users u ON u.id = te.employee_id
-     LEFT JOIN public_holidays ph ON ph.day = te.shift_date
-     WHERE te.shift_date BETWEEN $1 AND $2`,
-    [from, to]
-  );
-  return { hours: num(r.rows[0].hours), pay: num(r.rows[0].pay) };
-}
-
 async function cashBetween(from, to) {
   const r = await pool.query(
     `SELECT COUNT(*)::int AS n, COALESCE(SUM(amount), 0) AS total
@@ -38,42 +23,6 @@ async function cashBetween(from, to) {
     [from, to]
   );
   return { count: r.rows[0].n, total: num(r.rows[0].total) };
-}
-
-async function payrollDashboard() {
-  const thisWeek = weekBounds(0), lastWeek = weekBounds(-1);
-  const now = new Date();
-  const monthFrom = ymd(new Date(now.getFullYear(), now.getMonth(), 1));
-  const monthTo = ymd(new Date(now.getFullYear(), now.getMonth() + 1, 0));
-
-  const [waiting, latest, lastWages, cash, expenses, payslips, holidays] = await Promise.all([
-    pool.query(`SELECT COUNT(*)::int AS n FROM timesheets WHERE status = 'submitted'`),
-    pool.query(
-      `SELECT t.id, t.status, s.name AS store_name, to_char(t.week_start, 'YYYY-MM-DD') AS week_start, t.total_hours
-       FROM timesheets t JOIN stores s ON s.id = t.store_id
-       ORDER BY t.submitted_at DESC LIMIT 6`
-    ),
-    wagesBetween(lastWeek.from, lastWeek.to),
-    cashBetween(thisWeek.from, thisWeek.to),
-    pool.query(`SELECT COALESCE(SUM(amount), 0) AS total, COUNT(*)::int AS n FROM shop_expenses WHERE spent_on BETWEEN $1 AND $2`, [monthFrom, monthTo]),
-    pool.query(
-      `SELECT COUNT(*) FILTER (WHERE status = 'draft')::int AS drafts, COUNT(*) FILTER (WHERE status = 'sent')::int AS sent
-       FROM payslips WHERE week_start = $1`,
-      [lastWeek.from]
-    ),
-    getHolidays(thisWeek.from, weekBounds(1).to) // this week and next
-  ]);
-
-  return {
-    thisWeek, lastWeek,
-    timesheetsWaiting: waiting.rows[0].n,
-    latestTimesheets: latest.rows,
-    lastWeekWages: lastWages,
-    cashThisWeek: cash,
-    expensesThisMonth: { total: num(expenses.rows[0].total), count: expenses.rows[0].n },
-    payslipsLastWeek: payslips.rows[0],
-    holidays
-  };
 }
 
 async function operationsDashboard() {
@@ -109,4 +58,4 @@ async function operationsDashboard() {
   };
 }
 
-module.exports = { payrollDashboard, operationsDashboard };
+module.exports = { operationsDashboard };

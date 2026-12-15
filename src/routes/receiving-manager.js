@@ -1,6 +1,5 @@
 const express = require('express');
 const { getHolidays, setHolidays, MULTIPLIERS: HOLIDAY_MULTIPLIERS } = require('../services/holidayService');
-const { payrollDashboard } = require('../services/dashboardService');
 const { requireAuth, roleGuard } = require('../middleware/auth');
 const { getSubmittedTimesheets, getTimesheetDetail } = require('../services/timesheetService');
 const { pool } = require('../config/database');
@@ -25,11 +24,16 @@ router.use(requireAuth, roleGuard('receiving_manager'));
 // Dashboard — redirect to latest timesheet
 router.get('/dashboard', async (req, res) => {
   try {
-    const dash = await payrollDashboard();
-    res.render('receiving-manager/dashboard', { user: req.user, dash, error: null });
+    // Find the most recent submitted timesheet and go directly to it
+    const latest = await pool.query(
+      `SELECT id FROM timesheets ORDER BY submitted_at DESC LIMIT 1`
+    );
+    if (latest.rows.length > 0) {
+      return res.redirect(`/receiving-manager/timesheets/${latest.rows[0].id}`);
+    }
+    res.redirect('/receiving-manager/timesheets');
   } catch (e) {
-    console.error('[ReceivingManager] dashboard error', e);
-    res.render('receiving-manager/dashboard', { user: req.user, dash: null, error: 'Failed to load the dashboard' });
+    res.redirect('/receiving-manager/timesheets');
   }
 });
 
@@ -131,7 +135,8 @@ router.get('/timesheets/:id', async (req, res) => {
     res.render('receiving-manager/timesheet-detail', {
       user: req.user,
       timesheet: result.timesheet,
-      error: null
+      error: req.query.error || null,
+      success: req.query.success || null
     });
   } catch (e) {
     console.error('[ReceivingManager] timesheet detail error', e);
@@ -239,7 +244,9 @@ router.get('/wages-weekly', async (req, res) => {
 // Tick public holidays for a week: hours worked those days are paid at 1.5x or 2x
 router.post('/public-holidays', async (req, res) => {
   const weekStart = /^\d{4}-\d{2}-\d{2}$/.test(req.body.weekStart || '') ? req.body.weekStart : '';
-  const back = q => res.redirect(`/receiving-manager/wages-weekly?date=${weekStart}&${q}`);
+  // Saved from a timesheet page: go back to that timesheet, otherwise to Weekly Wages
+  const returnTo = /^\/receiving-manager\/timesheets\/[0-9a-f-]{36}$/.test(req.body.returnTo || '') ? req.body.returnTo : '';
+  const back = q => res.redirect(returnTo ? `${returnTo}?${q}` : `/receiving-manager/wages-weekly?date=${weekStart}&${q}`);
   if (!weekStart) return back('error=' + encodeURIComponent('Choose the week'));
   const [y, m, d] = weekStart.split('-').map(Number);
   const days = [], choice = {};

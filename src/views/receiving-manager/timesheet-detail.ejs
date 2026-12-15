@@ -3,6 +3,7 @@
   <h1>Timesheet</h1>
 
   <% if (error) { %><div class="error"><%= error %></div><% } %>
+  <% if (typeof success !== "undefined" && success) { %><div class="msg"><%= success %></div><% } %>
   <div id="msg"></div>
 
   <% if (timesheet) { %>
@@ -42,18 +43,15 @@
         <span id="selectedCount" style="font-size:0.7rem; color:var(--muted); margin-left:auto;">0 selected</span>
       </div>
 
-      <% var tsPh = Object.keys(timesheet.holidays || {}); %>
-      <div class="ts-actions" style="margin-bottom:0.75rem; font-size:0.8rem; color:var(--muted);">
-        <% if (tsPh.length) { %>
-          <strong style="color:#8e24aa;">Public holiday<%= tsPh.length > 1 ? 's' : '' %>:</strong>
-          <%= tsPh.sort().map(function(d) { var p = d.split('-').map(Number); return new Date(p[0], p[1]-1, p[2]).toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + timesheet.holidays[d] + '×'; }).join(', ') %> ·
-        <% } %>
-        <a href="/receiving-manager/wages-weekly?date=<%= timesheet.dayDates[0] %>" style="color:#8e24aa; font-weight:700;"><%= tsPh.length ? 'Change' : 'Tick a public holiday' %></a>
-      </div>
+      <!-- Public holidays: pick under each date in the table; saves straight away (all shops) -->
+      <form id="phForm" method="POST" action="/receiving-manager/public-holidays" class="ts-actions" style="margin-bottom:0.75rem; padding:0.55rem 0.75rem; background:#f6ecf8; border-radius:10px; font-size:0.8rem; color:#5b1a6b;">
+        <input type="hidden" name="weekStart" value="<%= String(timesheet.dayDates[0]).substring(0,10) %>">
+        <input type="hidden" name="returnTo" value="/receiving-manager/timesheets/<%= timesheet.id %>">
+        <strong>Public holiday?</strong> Choose <strong>1.5×</strong> or <strong>2×</strong> under the date in the table. It saves straight away and applies to every shop.
+      </form>
 
       <!-- Excel-style grid -->
-      <%- include('../partials/timesheet-grid', { timesheet: timesheet, showCheckboxes: true, showPayColumn: true }) %>
-
+      <%- include('../partials/timesheet-grid', { timesheet: timesheet, showCheckboxes: true, showPayColumn: true, phEdit: true }) %>
     <% } else { %>
       <div class="empty">No shifts in this timesheet.</div>
     <% } %>

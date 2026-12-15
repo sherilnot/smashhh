@@ -12,54 +12,6 @@
   <% if (typeof error !== 'undefined' && error) { %><div class="error"><%= error %></div><% } %>
   <% if (typeof success !== 'undefined' && success) { %><div class="msg"><%= success %></div><% } %>
 
-  <!-- Public holidays: ticked by payroll, those days' hours are paid at 1.5x or 2x -->
-  <% var phCount = Object.keys(holidays || {}).length; %>
-  <details class="ph-box" <%= phCount ? 'open' : '' %>>
-    <summary>
-      <i data-lucide="party-popper" class="ico"></i>Public holidays
-      <span class="ph-sum"><%= phCount ? phCount + ' this week' : 'None this week' %></span>
-      <span class="ph-arrow">▸</span>
-    </summary>
-    <form method="POST" action="/receiving-manager/public-holidays" class="ph-form">
-      <input type="hidden" name="weekStart" value="<%= weekStart %>">
-      <% (weekDays || []).forEach(function(d) { var cur = holidays[d.date]; %>
-        <div class="ph-row<%= cur ? ' on' : '' %>">
-          <span class="ph-day"><%= d.label %></span>
-          <div class="ph-opts">
-            <label><input type="radio" name="ph_<%= d.date %>" value="" <%= !cur ? 'checked' : '' %>><span>Normal</span></label>
-            <label><input type="radio" name="ph_<%= d.date %>" value="1.5" <%= cur === 1.5 ? 'checked' : '' %>><span>1.5×</span></label>
-            <label><input type="radio" name="ph_<%= d.date %>" value="2" <%= cur === 2 ? 'checked' : '' %>><span>2×</span></label>
-          </div>
-        </div>
-      <% }); %>
-      <div class="ph-note">Applies to every shop. Hours worked on a public holiday are paid at the rate you pick, in wages, timesheets, payslips and downloads.</div>
-      <button type="submit" class="ph-save">Save public holidays</button>
-    </form>
-  </details>
-  <style>
-    .ph-box { background: var(--warm-white); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 1rem; overflow: hidden; }
-    .ph-box summary { list-style: none; display: flex; align-items: center; gap: 0.4rem; padding: 0.7rem 1rem; cursor: pointer; font-weight: 700; font-size: 0.9rem; }
-    .ph-box summary::-webkit-details-marker { display: none; }
-    .ph-box summary .ico { width: 16px; height: 16px; margin: 0; color: #8e24aa; }
-    .ph-sum { margin-left: auto; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
-    .ph-arrow { color: var(--muted); transition: transform 0.2s; }
-    .ph-box[open] .ph-arrow { transform: rotate(90deg); }
-    .ph-form { border-top: 1px solid var(--border); padding: 0.6rem 0.75rem 0.8rem; display: flex; flex-direction: column; gap: 0.35rem; }
-    .ph-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.35rem 0.5rem; border-radius: 8px; }
-    .ph-row.on { background: #f6ecf8; }
-    .ph-day { flex: 1; font-size: 0.85rem; font-weight: 600; }
-    .ph-opts { display: flex; gap: 0.25rem; }
-    .ph-opts label { cursor: pointer; }
-    .ph-opts input { position: absolute; opacity: 0; pointer-events: none; }
-    .ph-opts span { display: inline-block; min-width: 3.2rem; text-align: center; padding: 0.35rem 0.45rem; font-size: 0.78rem; font-weight: 700;
-                    border: 1px solid var(--border); border-radius: 7px; background: white; color: var(--muted); }
-    .ph-opts input:checked + span { background: #8e24aa; border-color: #8e24aa; color: #fff; }
-    .ph-opts input[value=""]:checked + span { background: var(--cream); border-color: var(--border-strong, #ccc); color: var(--ink); }
-    .ph-opts input:focus-visible + span { outline: 2px solid #8e24aa; outline-offset: 1px; }
-    .ph-note { font-size: 0.72rem; color: var(--muted); margin-top: 0.2rem; }
-    .ph-save { margin-top: 0.3rem; padding: 0.65rem; border: none; border-radius: 9px; font-weight: 700; font-size: 0.88rem; color: #fff; background: #8e24aa; cursor: pointer; }
-  </style>
-
   <!-- Totals -->
   <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 1rem;">
     <div style="background: linear-gradient(135deg, #1a1a1a, #2a1507); border-radius: 12px; padding: 0.75rem; color: white; text-align: center;">

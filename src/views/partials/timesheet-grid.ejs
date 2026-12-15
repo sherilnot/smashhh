@@ -38,13 +38,23 @@
 </style>
 
 <%
-  // Public holidays (payroll ticks them on Weekly Wages); the column only shows when there is one
+  // Public holidays (payroll sets them on the timesheet); the column only shows when there is one
   var phDays = (timesheet.holidays) || {};
   var showPh = Object.keys(phDays).length > 0;
+  var phEditOn = (typeof phEdit !== "undefined") && phEdit; // payroll can set holidays from the table
+
 %>
 <style>
   .ts-grid th.ts-ph-head, .ts-grid td.ts-ph { background: #f6ecf8 !important; }
   .ts-ph-tag { display: block; font-size: 0.6rem; font-weight: 800; color: #8e24aa; }
+  .ts-grid th.ts-ph-head .ts-ph-tag { color: #6a1b9a; }
+  .ts-ph-pick { display: block; margin: 0.25rem auto 0; font: inherit; font-size: 0.68rem; font-weight: 700; padding: 0.1rem 0.2rem;
+                border-radius: 5px; border: 1px solid rgba(255,255,255,0.6); background: rgba(255,255,255,0.15); color: #fff; cursor: pointer; }
+  .ts-ph-pick option { color: #1a1a1a; }
+  .ts-grid th.ts-ph-head { color: #4a148c; }
+  .ts-grid th.ts-ph-head .ts-ph-pick { background: #8e24aa; border-color: #8e24aa; }
+  .ts-ph-printonly { display: none; }
+  @media print { .ts-ph-pick { display: none !important; } .ts-ph-printonly { display: block; } }
 </style>
 <div class="ts-wrap">
   <table class="ts-grid">
@@ -60,7 +70,18 @@
             var dObj = new Date(Number(dp[0]), Number(dp[1])-1, Number(dp[2]));
             var dLabel = String(dObj.getDate()).padStart(2,'0') + '-' + dObj.toLocaleDateString('en-AU',{month:'short'});
           %>
-          <th colspan="2" class="<%= phDays[String(d).substring(0,10)] ? 'ts-ph-head' : '' %>"><%= dLabel %><% if (phDays[String(d).substring(0,10)]) { %><span class="ts-ph-tag">PH <%= phDays[String(d).substring(0,10)] %>×</span><% } %></th>
+          <% var dKey = String(d).substring(0,10), dPh = phDays[dKey]; %>
+          <th colspan="2" class="<%= dPh ? 'ts-ph-head' : '' %>"><%= dLabel %>
+            <% if (phEditOn) { %>
+              <select class="ts-ph-pick" form="phForm" name="ph_<%= dKey %>" title="Public holiday pay for this day (all shops)"
+                      onchange="var t=this.options[this.selectedIndex].text; if (confirm('Set <%= dLabel %> to: ' + t + '?\nThis applies to every shop.')) { this.form.requestSubmit(); } else { this.value = this.dataset.was; }" data-was="<%= dPh ? String(dPh) : '' %>">
+                <option value="" <%= !dPh ? 'selected' : '' %>>Normal day</option>
+                <option value="1.5" <%= dPh === 1.5 ? 'selected' : '' %>>PH 1.5×</option>
+                <option value="2" <%= dPh === 2 ? 'selected' : '' %>>PH 2×</option>
+              </select>
+              <% if (dPh) { %><span class="ts-ph-tag ts-ph-printonly">PH <%= dPh %>×</span><% } %>
+            <% } else if (dPh) { %><span class="ts-ph-tag">PH <%= dPh %>×</span><% } %>
+          </th>
         <% }); %>
         <th class="ts-tot-head" colspan="<%= showPay ? 2 : 1 %>">Total Hours</th>
         <th class="ts-tot-head" colspan="<%= showPay ? 2 : 1 %>">Total Hours</th>
